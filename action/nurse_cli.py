@@ -375,8 +375,12 @@ def main() -> int:
     candidate = gemma_triage(log, model, key) if key and not rules_only else None
     baseline = rule_triage(log)
     result = final_triage(candidate, baseline)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(to_markdown(result), encoding="utf-8")
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(to_markdown(result), encoding="utf-8")
+    except OSError as exc:
+        print(f"Could not write report to {out_path}: {exc.strerror or exc}", file=sys.stderr)
+        return 1
     gh_out = os.environ.get("GITHUB_OUTPUT")
     if gh_out:
         with open(gh_out, "a", encoding="utf-8") as f:
