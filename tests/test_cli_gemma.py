@@ -43,6 +43,19 @@ class CliGemmaTests(unittest.TestCase):
         result = self.triage({"summary": "s", "failing_step": "Typecheck", "confidence": "HIGH"})
         self.assertEqual(result["confidence"], "high")
 
+    def test_null_fields_do_not_become_the_string_none(self) -> None:
+        result = self.triage({
+            "summary": None,
+            "failing_step": None,
+            "root_cause": "disk full",
+            "suggested_fix": None,
+        })
+        self.assertIsNotNone(result)
+        self.assertEqual(result["summary"], "Gemma triage complete.")
+        self.assertEqual(result["failing_step"], "Unknown")
+        self.assertEqual(result["root_cause"], "disk full")
+        self.assertEqual(result["suggested_fix"], "")
+
 
 if __name__ == "__main__":
     unittest.main()
