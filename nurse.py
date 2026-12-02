@@ -16,7 +16,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from activity_log import activity_status, append_activity, input_fingerprint, latest_activity
 from integrations.zetaris import (
@@ -101,10 +101,15 @@ class TriageResult(BaseModel):
 
 
 class MemoryAskRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     query: str = Field(..., min_length=1, max_length=500)
 
 
 class MemoryRememberRequest(BaseModel):
+    # Strip first so a whitespace-only value fails min_length instead of storing an empty diagnosis.
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     failing_step: str = Field(..., min_length=1, max_length=200)
     root_cause: str = Field(..., min_length=1, max_length=800)
     patterns: list[str] = Field(default_factory=list)
