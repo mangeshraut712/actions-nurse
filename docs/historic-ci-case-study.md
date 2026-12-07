@@ -37,3 +37,11 @@ labeled fixture or local Zetaris synthetic-reference-row demo.
 The final step is a recorded sequence, not proof that the failed job isolated a
 specific cause or that Actions Nurse made a change. It is useful precisely
 because it shows both an authentic CI failure and an honest Rules abstention.
+
+## Offline CLI replay
+
+From the repository root, run `python3 scripts/replay_ci_case.py`. The Action
+CLI sees only the recorded safe annotation and a separate synthetic TypeScript
+fixture. The later green run remains timeline context, not an input to the
+classifier. The replay uses temporary reports and does not fetch logs, call a
+model, or edit the recorded timeline.

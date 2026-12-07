@@ -58,6 +58,17 @@ only: distinct from interactive fixture evidence and from the local Zetaris
 synthetic-reference-row demo. It does not establish root cause or claim an
 automatic change.
 
+To run a two-case replay through the actual Action CLI without keys, Docker, or
+third-party packages:
+
+```bash
+python3 scripts/replay_ci_case.py
+```
+
+The historic annotation produces an abstention, while a labeled synthetic
+TypeScript log exercises a recognized failure. The later green run is displayed
+as recorded metadata, not re-run.
+
 ## Architecture at a glance
 
 ```mermaid
