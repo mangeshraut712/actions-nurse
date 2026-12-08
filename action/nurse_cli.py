@@ -361,15 +361,23 @@ def main() -> int:
     rules_only = os.environ.get("NURSE_RULES_ONLY", "").strip().lower() in {"1", "true", "yes"}
     run_id = os.environ.get("NURSE_WORKFLOW_RUN_ID", "")
 
-    log = ""
-    if log_path and log_path.is_file():
-        log = log_path.read_text(errors="replace")
-    elif run_id:
-        fetched = maybe_fetch_failed_job_log(run_id)
-        if fetched:
-            log = fetched
+    log = None
+    invalid_log_path = False
+    if log_path:
+        try:
+            if log_path.is_file():
+                log = log_path.read_text(errors="replace")
+            else:
+                invalid_log_path = True
+        except OSError:
+            invalid_log_path = True
+    if log is None and run_id:
+        log = maybe_fetch_failed_job_log(run_id)
     if not log:
-        print("No log available (set NURSE_LOG_PATH or NURSE_WORKFLOW_RUN_ID)", file=sys.stderr)
+        if invalid_log_path:
+            print(f"NURSE_LOG_PATH is not a readable log file: {log_path_raw!r}", file=sys.stderr)
+        else:
+            print("No log available (set NURSE_LOG_PATH or NURSE_WORKFLOW_RUN_ID)", file=sys.stderr)
         return 1
 
     candidate = gemma_triage(log, model, key) if key and not rules_only else None
