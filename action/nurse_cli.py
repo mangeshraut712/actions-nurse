@@ -379,11 +379,15 @@ def main() -> int:
     out_path.write_text(to_markdown(result), encoding="utf-8")
     gh_out = os.environ.get("GITHUB_OUTPUT")
     if gh_out:
-        with open(gh_out, "a", encoding="utf-8") as f:
-            summary = (result.get("summary") or "").replace("\n", " ")
-            f.write(f"summary={summary}\n")
-            f.write(f"engine={result.get('engine')}\n")
-            f.write(f"report_path={out_path}\n")
+        try:
+            with open(gh_out, "a", encoding="utf-8") as f:
+                summary = (result.get("summary") or "").replace("\n", " ")
+                f.write(f"summary={summary}\n")
+                f.write(f"engine={result.get('engine')}\n")
+                f.write(f"report_path={out_path}\n")
+        except OSError as exc:
+            print(f"Could not write outputs to GITHUB_OUTPUT {gh_out}: {exc.strerror or exc}", file=sys.stderr)
+            return 1
     print(json.dumps({"engine": result.get("engine"), "summary": result.get("summary"), "report": str(out_path)}))
     return 0
 
