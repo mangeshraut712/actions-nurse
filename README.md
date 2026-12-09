@@ -284,6 +284,22 @@ Gemma remains the core explanatory layer when a key is configured. Rules remain 
 
 The reusable composite Action in [`action/action.yml`](action/action.yml) can consume a local failed-log file or retrieve failed-job output for a `workflow_run`, then write a Markdown report and GitHub job summary. It reports a diagnosis only; it does not retry workflows, execute suggested fixes, or modify a repository. Its original Rules/Gemma behavior is intentionally preserved for use in CI.
 
+### Triage a saved log without a server
+
+From a fresh checkout, try the same CLI the GitHub Action uses. This example
+requires only Python 3.12; no model key, Docker, or dependency install is needed.
+
+```bash
+report="$(mktemp -d)/nurse-report.md"
+NURSE_RULES_ONLY=1 NURSE_LOG_PATH=fixtures/npm-typecheck.txt NURSE_OUTPUT="$report" \
+  python3 action/nurse_cli.py
+cat "$report"
+```
+
+Expect a Markdown report with the `rules` engine and a TypeScript typecheck
+diagnosis. Replace `fixtures/npm-typecheck.txt` with a saved local log to
+diagnose your own run. Suggested commands are printed for review, not executed.
+
 ## Privacy and operational boundaries
 
 - No Zetaris or Gemini secret belongs in git. `.env.local` is ignored.
