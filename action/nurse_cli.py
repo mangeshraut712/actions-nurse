@@ -245,6 +245,12 @@ def clip_log(log: str, limit: int) -> str:
 DIAGNOSIS_KEYS = ("summary", "failing_step", "root_cause", "suggested_fix")
 
 
+def _text_field(value: object, default: str, limit: int) -> str:
+    """A JSON null (or blank) field takes the default instead of becoming "None"."""
+    text = "" if value is None else str(value).strip()
+    return (text or default)[:limit]
+
+
 def gemma_triage(log: str, model: str, key: str) -> dict | None:
     """Gemma-first triage with a total 20-second budget before rules."""
     prompt = (
@@ -291,10 +297,10 @@ def gemma_triage(log: str, model: str, key: str) -> dict | None:
             if confidence not in {"high", "medium", "low"}:
                 confidence = "medium"
             return {
-                "summary": str(parsed.get("summary", "Gemma triage complete."))[:500],
-                "failing_step": str(parsed.get("failing_step", "Unknown"))[:200],
-                "root_cause": str(parsed.get("root_cause", ""))[:800],
-                "suggested_fix": str(parsed.get("suggested_fix", ""))[:800],
+                "summary": _text_field(parsed.get("summary"), "Gemma triage complete.", 500),
+                "failing_step": _text_field(parsed.get("failing_step"), "Unknown", 200),
+                "root_cause": _text_field(parsed.get("root_cause"), "", 800),
+                "suggested_fix": _text_field(parsed.get("suggested_fix"), "", 800),
                 "confidence": confidence,
                 "fix_commands": [str(c)[:200] for c in cmds][:8],
                 "engine": "gemma",
