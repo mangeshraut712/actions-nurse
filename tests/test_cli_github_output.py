@@ -34,6 +34,24 @@ class CliGithubOutputTests(unittest.TestCase):
             self.assertIn(f"Could not write outputs to GITHUB_OUTPUT {runner_output}:", result.stderr)
             self.assertNotIn("Traceback", result.stderr)
 
+    def test_directory_report_path_gets_a_clear_diagnostic(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            log = root / "build.log"
+            log.write_text("Build failed: No space left on device\n", encoding="utf-8")
+            report = root / "report"
+            report.mkdir()
+            runner_output = root / "github_output"
+            result = run_cli({
+                "NURSE_LOG_PATH": str(log), "NURSE_OUTPUT": str(report),
+                "NURSE_RULES_ONLY": "true", "GITHUB_OUTPUT": str(runner_output),
+            })
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout, "")
+            self.assertIn(f"Could not write report to NURSE_OUTPUT {report}:", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertFalse(runner_output.exists(), "must not publish outputs for a missing report")
+
     def test_writable_github_output_keeps_the_output_keys(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
