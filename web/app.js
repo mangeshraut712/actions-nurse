@@ -229,6 +229,7 @@ async function boot() {
   const previewCaption = document.getElementById('previewCaption');
   let runtimeHealth = null;
   let previewUrl = null;
+  let fixtureLoad = 0;
 
   function setStatus(message) {
     demoStatus.textContent = message;
@@ -254,7 +255,9 @@ async function boot() {
     preview.hidden = false;
   }
 
+  logEl.addEventListener('input', () => { fixtureLoad += 1; });
   clearBtn.addEventListener('click', () => {
+    fixtureLoad += 1;
     logEl.value = '';
     if (fileInput) fileInput.value = '';
     clearResults();
@@ -292,10 +295,12 @@ async function boot() {
       btn.type = 'button';
       btn.textContent = name.replace(/\.txt$/, '');
       btn.onclick = async () => {
-        fixturesEl.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
+        const load = ++fixtureLoad;
         const fixRes = await fetch(`/api/fixtures/${encodeURIComponent(name)}`);
         const fixData = await fixRes.json();
+        if (load !== fixtureLoad) return;
+        fixturesEl.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
         if (fixData.log) logEl.value = fixData.log;
         if (fileInput) fileInput.value = '';
         if (fileStatus) fileStatus.textContent = '';
@@ -314,6 +319,7 @@ async function boot() {
     fileStatus.className = 'file-selected';
     fileLabel.parentNode.insertBefore(fileStatus, fileLabel.nextSibling);
     fileInput.addEventListener('change', () => {
+      fixtureLoad += 1;
       const file = fileInput.files?.[0];
       fileStatus.textContent = file ? `Attached: ${file.name}` : '';
       showImage(file);
@@ -323,6 +329,7 @@ async function boot() {
   }
 
   screenshotDemoBtn?.addEventListener('click', async () => {
+    fixtureLoad += 1;
     screenshotDemoBtn.disabled = true;
     screenshotDemoBtn.textContent = 'Preparing demo…';
     clearResults();
