@@ -163,6 +163,7 @@ function renderResult(data) {
   document.getElementById('step').textContent = data.failing_step || 'Unknown';
   document.getElementById('cause').textContent = data.root_cause || 'Not identified';
   document.getElementById('fix').textContent = data.suggested_fix || 'Inspect CI logs.';
+  document.getElementById('copyFixStatus').textContent = '';
   const cmds = data.fix_commands || [];
   const commandsEl = document.getElementById('cmds');
   commandsEl.replaceChildren();
@@ -353,20 +354,19 @@ async function boot() {
   });
 
   const fixEl = document.getElementById('fix');
-  if (fixEl) {
-    fixEl.style.cursor = 'pointer';
-    fixEl.title = 'Click to copy suggested fix';
-    fixEl.addEventListener('click', async () => {
-      const text = fixEl.textContent;
-      if (!text?.trim()) return;
-      try {
-        await navigator.clipboard.writeText(text.trim());
-        const orig = fixEl.textContent;
-        fixEl.textContent = '✓ Copied fix to clipboard!';
-        setTimeout(() => { fixEl.textContent = orig; }, 1400);
-      } catch (_) {}
-    });
-  }
+  const copyFixStatus = document.getElementById('copyFixStatus');
+  document.getElementById('copyFix').addEventListener('click', async () => {
+    const text = fixEl.textContent.trim();
+    if (!text) return;
+    let message;
+    try {
+      await navigator.clipboard.writeText(text);
+      message = 'Suggested fix copied.';
+    } catch (_) {
+      message = 'Could not copy the suggested fix.';
+    }
+    if (fixEl.textContent.trim() === text) copyFixStatus.textContent = message;
+  });
 
   triageBtn.addEventListener('click', async () => {
     const log = logEl.value.trim();
