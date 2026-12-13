@@ -329,7 +329,7 @@ async function boot() {
   }
 
   screenshotDemoBtn?.addEventListener('click', async () => {
-    fixtureLoad += 1;
+    const load = ++fixtureLoad;
     screenshotDemoBtn.disabled = true;
     screenshotDemoBtn.textContent = 'Preparing demo…';
     clearResults();
@@ -339,19 +339,20 @@ async function boot() {
         fetch('/api/fixtures/checkout-auth.txt'),
       ]);
       if (!imageRes.ok || !logRes.ok) throw new Error('demo asset missing');
-      const blob = await imageRes.blob();
+      const [blob, fixture] = await Promise.all([imageRes.blob(), logRes.json()]);
+      if (load !== fixtureLoad) return;
       const file = new File([blob], 'red-actions-permission-failure.png', { type: 'image/png' });
       const transfer = new DataTransfer();
       transfer.items.add(file);
       fileInput.files = transfer.files;
       fileStatus.textContent = 'Attached: red-actions-permission-failure.png';
-      const fixture = await logRes.json();
       logEl.value = fixture.log || '';
       showImage(file, 'Bundled red Actions screenshot — checkout permission failure');
       setStatus('Screenshot + checkout-auth fixture loaded. Running the multimodal comparison…');
       fixturesEl.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
       await runCompare({ auto: true });
     } catch (_) {
+      if (load !== fixtureLoad) return;
       setStatus('Could not load the bundled screenshot demo. You can still attach any CI screenshot.');
     } finally {
       screenshotDemoBtn.disabled = false;
