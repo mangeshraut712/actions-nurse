@@ -73,6 +73,53 @@ class RuleSignatureTests(unittest.TestCase):
             with self.subTest(surface=surface):
                 self.assertEqual(result["failing_step"], "Unit tests / pytest")
 
+    def test_generic_permissions_and_other_test_frameworks_stay_unknown(self) -> None:
+        for log in (
+            "##[group]Run ./gradlew build\n./gradlew: Permission denied\nexit code 126",
+            "Run node --test\nAssertionError [ERR_ASSERTION]: expected 1 to equal 2",
+            "Run mocha\nAssertionError: expected 1 to equal 2",
+            "Run python -m unittest\nAssertionError: 1 != 2",
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, log=log):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["confidence"], "low")
+                    self.assertEqual(result["fix_commands"], [])
+
+    def test_repository_denials_keep_their_checkout_category(self) -> None:
+        for log in (
+            "git@github.com: Permission denied (publickey).",
+            "remote: Permission to owner/repository.git denied to user.",
+            "fatal: could not read Username for 'https://github.com'",
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, log=log):
+                    self.assertEqual(result["failing_step"], "Checkout / repository access")
+
+    def test_pytest_assertions_with_github_log_prefixes_keep_their_category(self) -> None:
+        for log in (
+            "2026-11-10T10:00:00Z E   AssertionError: assert 1 == 2",
+            "build\tRun tests\t2026-11-10T10:00:00Z E   AssertionError: assert 1 == 2",
+            "FAILED unit/test_parse.py::test_dates - assert 1 == 2",
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, log=log):
+                    self.assertEqual(result["failing_step"], "Unit tests / pytest")
+
+    def test_colored_pytest_evidence_is_recognized_without_accepting_colored_node_assertions(self) -> None:
+        for log in (
+            "\x1b[1m\x1b[31mE       AssertionError: assert 1 == 2\x1b[0m",
+            "build\tRun tests\t2026-11-10T10:00:00.1234567Z \x1b[31mFAILED\x1b[0m tests/test_x.py::test_y - assert 1 == 2",
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, log=log):
+                    self.assertEqual(result["failing_step"], "Unit tests / pytest")
+                    if "FAILED" in log:
+                        self.assertEqual(result["fix_commands"], ["pytest -q tests/test_x.py::test_y"])
+        for surface, result in self.diagnoses("\x1b[31mAssertionError [ERR_ASSERTION]: 1 == 2\x1b[39m"):
+            with self.subTest(surface=surface):
+                self.assertEqual(result["patterns"], [])
+
     def test_real_failure_fixtures_keep_their_categories(self) -> None:
         categories = {
             "checkout-auth.txt": "Checkout / repository access",

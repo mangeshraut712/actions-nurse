@@ -22,7 +22,7 @@ RULES = [
         "confidence": "high",
         "fix_commands": ["npm run typecheck", "git rebase origin/main"],
     }),
-    (r"AssertionError|FAILED tests/", {
+    (r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?E[ \t]+AssertionError|FAILED tests/|FAILED [\w./-]+\.py::", {
         "summary": "CI failed because a pytest assertion did not match.",
         "failing_step": "Unit tests / pytest",
         "root_cause": "A unit test assertion no longer matches the computed result.",
@@ -54,7 +54,7 @@ RULES = [
         "confidence": "high",
         "fix_commands": ["df -h", "du -sh ./* | sort -h"],
     }),
-    (r"Permission denied|fatal: could not read Username|Authentication failed|Repository not found", {
+    (r"Permission denied \(publickey[^)\n]*\)|remote: Permission to \S+ denied|fatal: could not read Username|Authentication failed|Repository not found", {
         "summary": "CI failed because checkout or repository authentication was denied.",
         "failing_step": "Checkout / repository access",
         "root_cause": "The runner could not authenticate to, or lacked permission for, a repository or protected resource.",
@@ -92,6 +92,8 @@ def with_failed_test_selector(payload: dict, log: str) -> dict:
 
 
 def rule_triage(log: str) -> dict:
+    # Style codes are presentation, not part of pytest's failure signatures.
+    log = re.sub(r"\x1b\[[0-9;]*m", "", log)
     # Check the specific runner-capacity signal before broad package-manager noise.
     for pattern, payload in sorted(RULES, key=lambda item: "ENOSPC" not in item[0]):
         if re.search(pattern, log, re.I):
