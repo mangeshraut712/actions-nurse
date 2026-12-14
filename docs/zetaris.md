@@ -145,6 +145,10 @@ required direct REST value is missing, `ZETARIS_FIXTURE_MODE=1`, a network
 request cannot complete, or Zetaris returns 401/403. The response always says
 `"mode": "fixture"`, names the recorded JSON fixture, and includes a
 `fallback_reason`; it does not present synthetic records as live evidence.
+Fixture responses use `unclassified` provenance even when a live-source label
+is configured. That configured label is retained only for a live result.
+Evidence occurrence counts accept nonnegative integers up to 999,999,999,999;
+invalid, fractional and nonfinite counts use the existing empty-value marker.
 
 The three committed fixtures cover `SELECT 1`, `SHOW LIGHTNING DATABASES`, and
 a small synthetic CI-failure-signature table. They make the presentation

@@ -605,6 +605,57 @@ class ZetarisClientTests(unittest.TestCase):
                     validate_read_only_sql(sql)
 
 
+class TestEvidenceMetadata(unittest.TestCase):
+    def test_invalid_numeric_occurrences_are_omitted_from_serializable_evidence(self):
+        client = ZetarisClient(environment={})
+        for value in (float('inf'), float('-inf'), float('nan'), -1, 1.5, 1_000_000_000_000, True):
+            with self.subTest(value=value):
+                with patch.object(client, 'run_sql', return_value={
+                    'ok': True, 'mode': 'live', 'provider': 'direct-rest',
+                    'data': [['signature', 'Typecheck / tsc', value, 'fix', 'source']],
+                }):
+                    result = client.query_ci_evidence('Typecheck / tsc')
+                self.assertEqual(result['result']['data'][0]['occurrences'], '')
+                json.dumps(result, allow_nan=False)
+
+    def test_valid_occurrence_count_forms_keep_their_value(self):
+        client = ZetarisClient(environment={})
+        for value, expected in [(0, 0), (1, 1), (999_999_999_999, 999_999_999_999), ('0042', 42), (42.0, 42)]:
+            with self.subTest(value=value):
+                with patch.object(client, 'run_sql', return_value={
+                    'ok': True, 'mode': 'live', 'provider': 'direct-rest',
+                    'data': [['signature', 'Typecheck / tsc', value, 'fix', 'source']],
+                }):
+                    result = client.query_ci_evidence('Typecheck / tsc')
+                self.assertEqual(result['result']['data'][0]['occurrences'], expected)
+
+    def test_fixture_does_not_inherit_configured_live_provenance(self):
+        client = ZetarisClient(environment={'ZETARIS_FIXTURE_MODE': 'true', 'ZETARIS_EVIDENCE_PROVENANCE': 'team-ci-history'})
+        result = client.query_ci_evidence('Typecheck / tsc')
+        self.assertEqual(result['mode'], 'fixture')
+        self.assertEqual(result['source'], 'recorded-demo-fixture')
+        self.assertEqual(result['provenance'], 'unclassified')
+
+    def test_http_failure_fallback_does_not_inherit_live_provenance(self):
+        client = ZetarisClient(environment={
+            'ZETARIS_REST_URL': 'https://zetaris.example/api/v1.0',
+            'ZETARIS_ORG_ID': '123', 'ZETARIS_API_KEY': 'not-a-real-key',
+            'ZETARIS_EVIDENCE_PROVENANCE': 'team-ci-history',
+        })
+        response = types.SimpleNamespace(status_code=503)
+        with patch.dict(sys.modules, {'httpx': LocalHttpx([response])}):
+            result = client.query_ci_evidence('Typecheck / tsc')
+        self.assertEqual(result['result']['fallback_reason'], 'http_503')
+        self.assertEqual(result['mode'], 'fixture')
+        self.assertEqual(result['provenance'], 'unclassified')
+
+    def test_live_evidence_keeps_its_configured_provenance(self):
+        client = ZetarisClient(environment={'ZETARIS_EVIDENCE_PROVENANCE': 'team-ci-history'})
+        with patch.object(client, 'run_sql', return_value={'ok': True, 'mode': 'live', 'provider': 'direct-rest', 'data': []}):
+            result = client.query_ci_evidence('Typecheck / tsc')
+        self.assertEqual(result['provenance'], 'team-ci-history')
+
+
 if __name__ == "__main__":
     unittest.main()
 

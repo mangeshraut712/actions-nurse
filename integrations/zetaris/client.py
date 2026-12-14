@@ -8,6 +8,7 @@ labelled fixture response instead of interrupting a diagnosis.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import uuid
@@ -173,14 +174,22 @@ def _canonical_evidence_column(value: Any) -> str | None:
     return normalized if normalized in EVIDENCE_COLUMNS else None
 
 
-def _safe_occurrences(value: Any) -> int | float | str:
-    """Keep occurrence values compact without accepting arbitrary structured text."""
+def _safe_occurrences(value: Any) -> int | str:
+    """Return a compact nonnegative integer count, or an absent-value marker."""
     if isinstance(value, bool) or value is None:
         return ""
-    if isinstance(value, (int, float)):
-        return value
-    text = str(value).strip()
-    return text if re.fullmatch(r"\d{1,12}", text) else ""
+    if isinstance(value, int):
+        count = value
+    elif isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            return ""
+        count = int(value)
+    else:
+        text = str(value).strip()
+        if not re.fullmatch(r"[0-9]{1,12}", text):
+            return ""
+        count = int(text)
+    return count if 0 <= count <= 999_999_999_999 else ""
 
 
 def _safe_evidence_rows(rows: Any) -> list[dict[str, Any]]:
@@ -603,11 +612,11 @@ class ZetarisClient:
                 and result.get("provider") == "local-session"
             )
             else self.config.evidence_provenance
-            if self.config.evidence_provenance != SYNTHETIC_LOCAL_DEMO_PROVENANCE
+            if result.get("mode") == "live" and self.config.evidence_provenance != SYNTHETIC_LOCAL_DEMO_PROVENANCE
             else "unclassified"
         )
         if not provenance:
-            provenance = "local-session-unclassified" if result.get("provider") == "local-session" else "unclassified"
+            provenance = "local-session-unclassified" if result.get("mode") == "live" and result.get("provider") == "local-session" else "unclassified"
         return {
             "mode": result["mode"],
             "source": (
