@@ -52,7 +52,11 @@
       <dl>
         <dt>Failing step</dt><dd id="step"></dd>
         <dt>Root cause</dt><dd id="cause"></dd>
-        <dt>Suggested fix</dt><dd id="fix"></dd>
+        <dt>Suggested fix</dt><dd>
+          <div id="fix"></div>
+          <button class="copy-command" id="copyFix" type="button">Copy suggested fix</button>
+          <span id="copyFixStatus" role="status"></span>
+        </dd>
         <dt>Fix commands</dt><dd id="cmds"></dd>
         <dt>Confidence</dt><dd id="conf"></dd>
         <dt>Engine</dt><dd id="engine"></dd>
@@ -142,6 +146,6 @@
     </section>
   </main>
   <footer>Gemma 4 via Gemini API · Meterless H-MEM · Zetaris read-only Lightning SQL · deterministic Rules fallback · MIT</footer>
-  <script src="/static/app.js?v=evidence2"></script>
+  <script src="/static/app.js?v=copy-fix"></script>
 </body>
 </html>
