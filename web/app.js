@@ -229,6 +229,7 @@ async function boot() {
   const previewCaption = document.getElementById('previewCaption');
   let runtimeHealth = null;
   let previewUrl = null;
+  let fixtureLoad = 0;
 
   function setStatus(message) {
     demoStatus.textContent = message;
@@ -254,7 +255,9 @@ async function boot() {
     preview.hidden = false;
   }
 
+  logEl.addEventListener('input', () => { fixtureLoad += 1; });
   clearBtn.addEventListener('click', () => {
+    fixtureLoad += 1;
     logEl.value = '';
     if (fileInput) fileInput.value = '';
     clearResults();
@@ -292,10 +295,12 @@ async function boot() {
       btn.type = 'button';
       btn.textContent = name.replace(/\.txt$/, '');
       btn.onclick = async () => {
-        fixturesEl.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
+        const load = ++fixtureLoad;
         const fixRes = await fetch(`/api/fixtures/${encodeURIComponent(name)}`);
         const fixData = await fixRes.json();
+        if (load !== fixtureLoad) return;
+        fixturesEl.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
         if (fixData.log) logEl.value = fixData.log;
         if (fileInput) fileInput.value = '';
         if (fileStatus) fileStatus.textContent = '';
@@ -314,6 +319,7 @@ async function boot() {
     fileStatus.className = 'file-selected';
     fileLabel.parentNode.insertBefore(fileStatus, fileLabel.nextSibling);
     fileInput.addEventListener('change', () => {
+      fixtureLoad += 1;
       const file = fileInput.files?.[0];
       fileStatus.textContent = file ? `Attached: ${file.name}` : '';
       showImage(file);
@@ -323,6 +329,7 @@ async function boot() {
   }
 
   screenshotDemoBtn?.addEventListener('click', async () => {
+    const load = ++fixtureLoad;
     screenshotDemoBtn.disabled = true;
     screenshotDemoBtn.textContent = 'Preparing demo…';
     clearResults();
@@ -332,19 +339,20 @@ async function boot() {
         fetch('/api/fixtures/checkout-auth.txt'),
       ]);
       if (!imageRes.ok || !logRes.ok) throw new Error('demo asset missing');
-      const blob = await imageRes.blob();
+      const [blob, fixture] = await Promise.all([imageRes.blob(), logRes.json()]);
+      if (load !== fixtureLoad) return;
       const file = new File([blob], 'red-actions-permission-failure.png', { type: 'image/png' });
       const transfer = new DataTransfer();
       transfer.items.add(file);
       fileInput.files = transfer.files;
       fileStatus.textContent = 'Attached: red-actions-permission-failure.png';
-      const fixture = await logRes.json();
       logEl.value = fixture.log || '';
       showImage(file, 'Bundled red Actions screenshot — checkout permission failure');
       setStatus('Screenshot + checkout-auth fixture loaded. Running the multimodal comparison…');
       fixturesEl.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
       await runCompare({ auto: true });
     } catch (_) {
+      if (load !== fixtureLoad) return;
       setStatus('Could not load the bundled screenshot demo. You can still attach any CI screenshot.');
     } finally {
       screenshotDemoBtn.disabled = false;
