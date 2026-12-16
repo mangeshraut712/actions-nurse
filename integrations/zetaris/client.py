@@ -94,7 +94,18 @@ def validate_read_only_sql(sql: str) -> str:
     if ";" in statement:
         raise ValueError("Zetaris accepts one SQL statement per request.")
 
-    first = re.match(r"(?:/\*.*?\*/\s*)*(?:--[^\n]*(?:\n|$)\s*)*([A-Za-z]+)", statement, re.S)
+    prefix = statement
+    while True:
+        if prefix.startswith("/*"):
+            end = prefix.find("*/", 2)
+            if end < 0:
+                raise ValueError("Unterminated SQL comment.")
+            prefix = prefix[end + 2:].lstrip()
+        elif prefix.startswith("--"):
+            prefix = prefix.partition("\n")[2].lstrip()
+        else:
+            break
+    first = re.match(r"([A-Za-z]+)", prefix)
     if not first or first.group(1).upper() not in READ_ONLY_STARTERS:
         raise ValueError("Only read-only SELECT, SHOW, DESCRIBE, EXPLAIN, and WITH SQL is allowed.")
     if WRITE_TOKENS.search(statement):

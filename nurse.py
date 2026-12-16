@@ -251,7 +251,9 @@ def rule_triage(log: str) -> TriageResult:
     # The failing step is the last one started, not the first (usually checkout).
     # `gh run view --log-failed` prefixes each line with "job<TAB>step<TAB>timestamp ",
     # so the group marker is not at the start of the line there.
-    runs = re.findall(r"##\[group\]Run (.+)$", log, re.M) or re.findall(r"^Run (.+)$", log, re.M)
+    runs = [line.partition("##[group]Run ")[2] for line in log.splitlines() if "##[group]Run " in line]
+    if not runs:
+        runs = [line[4:] for line in log.splitlines() if line.startswith("Run ")]
     if runs:
         step = runs[-1].strip()
     return result_from_data({
@@ -843,8 +845,9 @@ def list_fixtures() -> dict[str, list[str]]:
 
 @app.get("/api/fixtures/{name}")
 def get_fixture(name: str) -> JSONResponse:
-    path = FIXTURES / Path(name).name
-    if not path.is_file() or path.suffix != ".txt":
+    fixtures = {entry.name: entry for entry in FIXTURES.glob("*.txt") if entry.is_file() and not entry.is_symlink()}
+    path = fixtures.get(name)
+    if path is None:
         raise HTTPException(status_code=404, detail="fixture not found")
     return JSONResponse({"name": path.name, "log": path.read_text(encoding="utf-8", errors="replace")})
 
