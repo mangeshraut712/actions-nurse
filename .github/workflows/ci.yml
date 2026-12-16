@@ -49,6 +49,11 @@ jobs:
           for fixture in fixtures/*.txt; do
             NURSE_LOG_PATH="$fixture" NURSE_OUTPUT=/tmp/nurse-report.md python action/nurse_cli.py
           done
+      - name: Use isolated anonymous Docker configuration
+        run: |
+          mkdir -p "$RUNNER_TEMP/nurse-docker"
+          printf '%s\n' '{"auths":{}}' > "$RUNNER_TEMP/nurse-docker/config.json"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/nurse-docker" >> "$GITHUB_ENV"
       - name: Build and smoke-test the Docker Compose deployment
         run: |
           trap 'docker compose logs --no-color || true; docker compose down --volumes --remove-orphans || true' EXIT
