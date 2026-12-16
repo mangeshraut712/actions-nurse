@@ -194,11 +194,16 @@ function renderResult(data) {
     commandsEl.appendChild(list);
   }
   const confEl = document.getElementById('conf');
-  const conf = (data.confidence || 'medium').toLowerCase();
-  confEl.innerHTML = `<span class="badge badge-${conf}">${conf.toUpperCase()}</span>`;
-  const engine = (data.engine || 'rules').toLowerCase();
-  document.getElementById('engine').innerHTML =
-    `<span class="badge badge-${engine}">${engine === 'gemma' ? 'Gemma 4' : 'Rules'}</span>`;
+  const conf = ['low', 'medium', 'high'].includes(data.confidence) ? data.confidence : 'medium';
+  const confidenceBadge = document.createElement('span');
+  confidenceBadge.className = `badge badge-${conf}`;
+  confidenceBadge.textContent = conf.toUpperCase();
+  confEl.replaceChildren(confidenceBadge);
+  const engine = data.engine === 'gemma' ? 'gemma' : 'rules';
+  const engineBadge = document.createElement('span');
+  engineBadge.className = `badge badge-${engine}`;
+  engineBadge.textContent = engine === 'gemma' ? 'Gemma 4' : 'Rules';
+  document.getElementById('engine').replaceChildren(engineBadge);
   const validation = document.getElementById('validation');
   const validationStatus = data.validation_status || 'not_run';
   validation.textContent = data.validation_detail || (validationStatus === 'not_run'
@@ -290,7 +295,7 @@ async function boot() {
   try {
     const res = await fetch('/api/fixtures');
     const data = await res.json();
-    fixturesEl.innerHTML = '';
+    fixturesEl.replaceChildren();
     for (const name of data.fixtures || []) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -312,7 +317,7 @@ async function boot() {
       fixturesEl.appendChild(btn);
     }
   } catch (_) {
-    fixturesEl.innerHTML = '<span style="color:var(--muted);font-size:0.8rem">Failed to load fixtures</span>';
+    fixturesEl.textContent = 'Failed to load fixtures';
   }
 
   if (fileInput && fileLabel) {
