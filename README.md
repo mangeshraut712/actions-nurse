@@ -1,6 +1,17 @@
 # Actions Nurse
 
-**Actions Nurse triages failed GitHub Actions, explains likely root cause, remembers past failures.**
+Find the first meaningful error in a failed GitHub Actions run, see the evidence and get one safe next check.
+
+[GitHub release](https://github.com/mangeshraut712/actions-nurse/releases/tag/v0.1.0) · [npm package](https://www.npmjs.com/package/@mangeshraut712/actions-nurse) · [Offline examples](#try-it-offline)
+
+With Node.js 20+ and Python 3.12 (`python3`), preview the skill installation or try the demo. The initial npm download requires network access.
+
+```bash
+npx --yes @mangeshraut712/actions-nurse@0.1.0 demo
+npx --yes @mangeshraut712/actions-nurse@0.1.0 install --target codex --dry-run
+```
+
+Remove `--dry-run` to install, then start a fresh session and ask `$actions-nurse replay the offline examples`.
 
 This is the Open Agent Hackathon 2026 Wildcard [Tinkerer] build. It keeps the useful part of a CI assistant deliberately narrow: bring it a failed run, get a reviewable diagnosis, see the related evidence, and carry forward what the team learned from the last similar incident.
 
@@ -35,6 +46,38 @@ python3 scripts/replay_ci_case.py
 
 The replay discards its temporary reports. To keep a Markdown report,
 [triage a sanitized saved log](#triage-a-saved-log-without-a-server).
+
+### Install the Actions Nurse skill
+
+[All skills](https://mangeshraut712.github.io/mangeshs-merge-guide/) · [Example answers and privacy](skills/actions-nurse/references/examples.md) · [Historic CI evidence](docs/historic-ci-case-study.md)
+
+Use **Actions Nurse** to investigate one red run. Use [Merge Guide](https://github.com/mangeshraut712/mangeshs-merge-guide) for the contribution workflow or [Codex Insights](https://github.com/mangeshraut712/codex-insights) to review recurring friction across sessions.
+
+From this trusted checkout with Node.js 20+ and Python 3.12, try the demo and
+preview the install. Neither command requires a registry or GitHub account.
+
+```bash
+node cli/actions-nurse.mjs demo
+node cli/actions-nurse.mjs install --target codex --dry-run
+```
+
+To install for your user, run `node cli/actions-nurse.mjs install --target codex`.
+Replace `codex` with `claude` or `cursor` for their skill directories.
+Add `--scope project` for the current project or use `install --dest PATH`
+for a new folder. Existing destinations are never overwritten.
+For a manual installation, unzip the release ZIP and copy the complete `actions-nurse` folder into a new skill directory.
+
+Start a fresh Codex session and try:
+
+> $actions-nurse replay the offline examples. Which failure has a supported diagnosis?
+
+For a real case, provide a sanitized excerpt or a public GitHub Actions run URL.
+The skill asks for the smallest missing excerpt when anonymous lookup fails.
+It never reruns a job. Remove secrets before sending anything to an assistant.
+
+For a Python-only export, run `python3 scripts/package_skill.py ./dist/actions-nurse`.
+Keep the entire generated directory together. Copying SKILL.md alone omits
+the Rules CLI and fixtures.
 
 ## Hackathon prize / track evidence
 

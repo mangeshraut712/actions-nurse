@@ -1,0 +1,23 @@
+{
+  "name": "@mangeshraut712/actions-nurse",
+  "version": "0.1.0",
+  "publishConfig": { "access": "public" },
+  "description": "Triage a failed GitHub Actions run with local Rules and one evidence-backed next check.",
+  "license": "MIT",
+  "author": "Mangesh Raut",
+  "repository": "github:mangeshraut712/actions-nurse",
+  "engines": { "node": ">=20" },
+  "bin": { "actions-nurse": "cli/actions-nurse.mjs" },
+  "scripts": { "test": "node --test tests/skill-installer.test.mjs" },
+  "files": [
+    "cli/actions-nurse.mjs",
+    "skills/actions-nurse/SKILL.md",
+    "skills/actions-nurse/agents/openai.yaml",
+    "skills/actions-nurse/references/examples.md",
+    "scripts/package_skill.py",
+    "scripts/replay_ci_case.py",
+    "action/nurse_cli.py",
+    "fixtures/npm-typecheck.txt",
+    "demo/real-ci/historic-docker-smoke-incident.json"
+  ]
+}

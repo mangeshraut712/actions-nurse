@@ -1,0 +1,6 @@
+interface:
+  display_name: "Actions Nurse"
+  short_description: "Find the first CI failure and one safe next check"
+  default_prompt: "Use $actions-nurse to triage this failed GitHub Actions run, cite the evidence and give one safe next check."
+policy:
+  allow_implicit_invocation: true
