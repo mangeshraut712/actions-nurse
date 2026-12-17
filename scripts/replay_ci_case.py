@@ -42,14 +42,19 @@ def main() -> None:
             f'{failed["safe_signature"]}\n{failed["safe_annotation"]}\n', encoding="utf-8"
         )
         historic_summary = run_rules(annotation, work_path / "historic.md")
-        control_summary = run_rules(
-            ROOT / "fixtures/npm-typecheck.txt", work_path / "control.md"
-        )
+        fixture = ROOT / "fixtures/npm-typecheck.txt"
+        control_summary = run_rules(fixture, work_path / "control.md")
 
     print(f'Historic run {failed["run_id"]} ({failed["outcome"]}; sanitized annotation only)')
     print(f"  Rules replay: {historic_summary}")
+    print(f'  {failed["stage"]}: {failed["safe_signature"]} ({failed["safe_annotation"]})')
+    print("  Cause: unknown. Next check: Inspect service startup logs before the health probe.")
     print(f'Later run {later["run_id"]} ({later["outcome"]}; recorded metadata, not replayed)')
     print(f"Synthetic TypeScript control\n  Rules replay: {control_summary}")
+    for line in fixture.read_text(encoding="utf-8").splitlines():
+        if "error TS2305:" in line:
+            print(f"  {line}")
+    print("  Next check: Compare the named imports with the exports of ./types and ./scoring.")
     print("No network, raw log, root-cause proof, or automatic repair.")
 
 

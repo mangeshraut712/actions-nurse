@@ -14,13 +14,21 @@ import urllib.request
 from pathlib import Path
 
 RULES = [
-    (r"TS2305|has no exported member|error TS\d+", {
+    (r"TS2305\b|has no exported member", {
         "summary": "CI failed on TypeScript typecheck (missing module exports).",
         "failing_step": "Typecheck / tsc",
-        "root_cause": "TypeScript compile errors — missing exports or stale types after a merge.",
-        "suggested_fix": "Align exports with imports, or rebase onto main and restore missing named exports.",
+        "root_cause": "TypeScript could not find a named export in the referenced module.",
+        "suggested_fix": "Compare each named import with the exports of its referenced module at the failing revision.",
         "confidence": "high",
-        "fix_commands": ["npm run typecheck", "git rebase origin/main"],
+        "fix_commands": ["npm run typecheck"],
+    }),
+    (r"error TS\d+", {
+        "summary": "CI failed on TypeScript typecheck.",
+        "failing_step": "Typecheck / tsc",
+        "root_cause": "The TypeScript compiler reported an error.",
+        "suggested_fix": "Inspect the first TypeScript diagnostic at the reported file and line.",
+        "confidence": "high",
+        "fix_commands": ["npm run typecheck"],
     }),
     (r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?E[ \t]+AssertionError|FAILED tests/|FAILED [\w./-]+\.py::", {
         "summary": "CI failed because a pytest assertion did not match.",

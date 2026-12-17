@@ -118,14 +118,25 @@ class MemoryRememberRequest(BaseModel):
 
 RULES: list[tuple[str, dict[str, str]]] = [
     (
-        r"TS2305|has no exported member|error TS\d+",
+        r"TS2305\b|has no exported member",
         {
             "failing_step": "Typecheck / tsc",
-            "root_cause": "TypeScript compile errors — missing exports or stale types after a merge.",
-            "suggested_fix": "Align types/scoring exports with imports, or rebase onto main and restore missing named exports.",
+            "root_cause": "TypeScript could not find a named export in the referenced module.",
+            "suggested_fix": "Compare each named import with the exports of its referenced module at the failing revision.",
             "confidence": "high",
             "summary": "CI failed on TypeScript typecheck (missing module exports).",
-            "fix_commands": ["npm run typecheck", "git diff origin/main...HEAD -- src/"],
+            "fix_commands": ["npm run typecheck"],
+        },
+    ),
+    (
+        r"error TS\d+",
+        {
+            "failing_step": "Typecheck / tsc",
+            "root_cause": "The TypeScript compiler reported an error.",
+            "suggested_fix": "Inspect the first TypeScript diagnostic at the reported file and line.",
+            "confidence": "high",
+            "summary": "CI failed on TypeScript typecheck.",
+            "fix_commands": ["npm run typecheck"],
         },
     ),
     (
