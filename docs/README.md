@@ -1,5 +1,7 @@
 # Documentation map
 
+[Example inputs](../fixtures) · [Command-line client](../cli)
+
 Start with the repository [README](../README.md) for the supported setup,
 security boundaries, and verification commands.
 

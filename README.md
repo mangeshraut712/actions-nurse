@@ -2,6 +2,12 @@
 
 Find the first meaningful error in a failed GitHub Actions run, see the evidence and get one safe next check.
 
+[Open the Actions Nurse guide](https://mangeshraut712.github.io/mangeshs-merge-guide/actions-nurse/)
+
+Start with a sanitized failure. Compare the earliest failing command with the proposed diagnosis before acting on later errors.
+
+[Example inputs](fixtures) · [Command-line client](cli) · [Documentation](docs/README.md)
+
 [GitHub release](https://github.com/mangeshraut712/actions-nurse/releases/tag/v0.1.2) · [npm package](https://www.npmjs.com/package/@mangeshraut712/actions-nurse) · [Offline examples](#try-it-offline)
 
 With Node.js 20+ and Python 3.12 (`python3`), preview the skill installation or try the demo. The initial npm download requires network access.
