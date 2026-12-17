@@ -2,13 +2,13 @@
 
 Find the first meaningful error in a failed GitHub Actions run, see the evidence and get one safe next check.
 
-[GitHub release](https://github.com/mangeshraut712/actions-nurse/releases/tag/v0.1.0) · [npm package](https://www.npmjs.com/package/@mangeshraut712/actions-nurse) · [Offline examples](#try-it-offline)
+[GitHub release](https://github.com/mangeshraut712/actions-nurse/releases/tag/v0.1.1) · [npm package](https://www.npmjs.com/package/@mangeshraut712/actions-nurse) · [Offline examples](#try-it-offline)
 
 With Node.js 20+ and Python 3.12 (`python3`), preview the skill installation or try the demo. The initial npm download requires network access.
 
 ```bash
-npx --yes @mangeshraut712/actions-nurse@0.1.0 demo
-npx --yes @mangeshraut712/actions-nurse@0.1.0 install --target codex --dry-run
+npx --yes @mangeshraut712/actions-nurse@0.1.1 demo
+npx --yes @mangeshraut712/actions-nurse@0.1.1 install --target codex --dry-run
 ```
 
 Remove `--dry-run` to install, then start a fresh session and ask `$actions-nurse replay the offline examples`.
@@ -33,7 +33,7 @@ This is the Open Agent Hackathon 2026 Wildcard [Tinkerer] build. It keeps the us
 With Node.js 20+ and Python 3.12, run this from a trusted checkout.
 
 ```sh
-node cli/actions-nurse.mjs triage < fixtures/npm-typecheck.txt
+npx --yes @mangeshraut712/actions-nurse@0.1.1 triage < fixtures/npm-typecheck.txt
 ```
 
 Replace the fixture with a short, sanitized text file from one failed step.
