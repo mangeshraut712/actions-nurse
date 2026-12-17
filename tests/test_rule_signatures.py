@@ -145,6 +145,15 @@ class RuleSignatureTests(unittest.TestCase):
                     self.assertEqual(result["failing_step"], expected)
                     self.assertTrue(result["patterns"])
 
+    def test_typescript_advice_matches_diagnostic(self):
+        for engine, report in self.diagnoses("error TS2322: Type 'string' is not assignable"):
+            with self.subTest(engine=engine):
+                self.assertNotIn("export", str(report).lower())
+        for engine, report in self.diagnoses("error TS2305: Module has no exported member"):
+            with self.subTest(engine=engine):
+                self.assertIn("missing module exports", report["summary"])
+                self.assertNotIn("rebase", str(report))
+
 
 if __name__ == "__main__":
     unittest.main()

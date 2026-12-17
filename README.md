@@ -17,6 +17,25 @@ This is the Open Agent Hackathon 2026 Wildcard [Tinkerer] build. It keeps the us
 > authorization headers. Do not paste secrets or private incident data into a
 > hosted-model run unless that is appropriate for your environment.
 
+## Try it offline
+
+From the repository root with Python 3.12, run the Action CLI on two bundled
+examples. No package install, network, keys or Docker required.
+
+```bash
+python3 scripts/replay_ci_case.py
+```
+
+- **Historic Docker smoke step** — curl could not connect (exit 7). The cause
+  stays **unknown**. Check service startup logs before the probe. The later
+  green run is timeline context only and cannot prove a fix.
+- **Synthetic typecheck** — TS2305 names two missing exports. Compare
+  `ActiveBurnStreakSummary` with the exports of `./types` and
+  `estimateRouteBurn` with those of `./scoring` at the failing revision.
+
+The replay discards its temporary reports. To keep a Markdown report,
+[triage a sanitized saved log](#triage-a-saved-log-without-a-server).
+
 ## Hackathon prize / track evidence
 
 The table is deliberately a map to reproducible repository evidence, not a
@@ -57,17 +76,6 @@ later green CI result through immutable run and commit links. It is metadata
 only: distinct from interactive fixture evidence and from the local Zetaris
 synthetic-reference-row demo. It does not establish root cause or claim an
 automatic change.
-
-To run a two-case replay through the actual Action CLI without keys, Docker, or
-third-party packages:
-
-```bash
-python3 scripts/replay_ci_case.py
-```
-
-The historic annotation produces an abstention, while a labeled synthetic
-TypeScript log exercises a recognized failure. The later green run is displayed
-as recorded metadata, not re-run.
 
 ## Architecture at a glance
 
