@@ -23,7 +23,7 @@ class RuleSignatureTests(unittest.TestCase):
         for log in (
             "Run pytest -q\n================ 12 passed in 0.2s ================",
             "Run tsc --noEmit\nTypecheck completed successfully.",
-            "Run python -m pytest\nModuleNotFoundError: No module named 'plugin'",
+            "Run python -m pytest",
             "Run pytest -rp\n=== short test summary info ===\nPASSED test_app.py::test_ok",
         ):
             for surface, result in self.diagnoses(log):
@@ -192,6 +192,36 @@ class RuleSignatureTests(unittest.TestCase):
         for surface, result in self.diagnoses("error TS2322: incompatible types\nerror TS2305: missing export"):
             with self.subTest(surface=surface):
                 self.assertNotIn("export", result["summary"])
+
+
+class FieldDiagnostics(unittest.TestCase):
+    def test_specific_diagnostics_in_both_engines(self):
+        cases = [
+            ("npm error `npm ci` can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync.", "npm install", "lockfile"),
+            ("npm error Missing: next@16.4.6 from lock file", "npm install", "lockfile"),
+            ("Run python -m pytest\nModuleNotFoundError: No module named 'plugin'", "Python import", "import path"),
+            ("E   ModuleNotFoundError: No module named 'services'", "Python import", "import path"),
+            ("Cannot find module '@/app/api/investigate/route' or its corresponding type declarations.", "Typecheck / tsc", "module resolution"),
+            ("src/main.ts(2,4): error TS2307: Cannot find module './lib'", "Typecheck / tsc", "module resolution"),
+            ("src/app.ts:2:4 - error TS2322: Type 'string' is not assignable to type 'number'.", "Typecheck / tsc", "declared type"),
+            ('Error: No artifacts named "github-pages" were found for this workflow run.', "Pages deployment", "upload"),
+            ("AssertionError: expected '84px' to be '96px' // Object.is equality", "Equality assertion", "expected"),
+            ("FAILED tests/test_data.py::test_query - AttributeError: missing field", "Unit tests / pytest", "traceback"),
+        ]
+        for log, step, check in cases:
+            for engine in (CLI.rule_triage, lambda text: rule_triage(text).model_dump()):
+                with self.subTest(log=log, engine=engine):
+                    result = engine(log + "\nProcess completed with exit code 1.")
+                    self.assertEqual(result["failing_step"], step)
+                    self.assertIn(check, result["suggested_fix"])
+                    if "AttributeError" in log:
+                        self.assertNotIn("assertion", result["summary"])
+
+    def test_no_inference_from_generic_messages(self):
+        for log in ("npm error code EUSAGE", "Run actions/deploy-pages@v4", "ModuleNotFoundError handled",
+                    "Process completed with exit code 7.", "TS2322 reference", "AssertionError: expected input"):
+            self.assertFalse(CLI.rule_triage(log)["patterns"])
+            self.assertFalse(rule_triage(log).patterns)
 
 
 if __name__ == "__main__":

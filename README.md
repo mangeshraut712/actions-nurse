@@ -2,16 +2,26 @@
 
 Find the first meaningful error in a failed GitHub Actions run, see the evidence and get one safe next check.
 
-[GitHub release](https://github.com/mangeshraut712/actions-nurse/releases/tag/v0.1.1) · [npm package](https://www.npmjs.com/package/@mangeshraut712/actions-nurse) · [Offline examples](#try-it-offline)
+[GitHub release](https://github.com/mangeshraut712/actions-nurse/releases/tag/v0.1.2) · [npm package](https://www.npmjs.com/package/@mangeshraut712/actions-nurse) · [Offline examples](#try-it-offline)
 
 With Node.js 20+ and Python 3.12 (`python3`), preview the skill installation or try the demo. The initial npm download requires network access.
 
 ```bash
-npx --yes @mangeshraut712/actions-nurse@0.1.1 demo
-npx --yes @mangeshraut712/actions-nurse@0.1.1 install --target codex --dry-run
+npx --yes @mangeshraut712/actions-nurse@0.1.2 demo
+npx --yes @mangeshraut712/actions-nurse@0.1.2 install --target codex --dry-run
 ```
 
 Remove `--dry-run` to install, then start a fresh session and ask `$actions-nurse replay the offline examples`.
+
+For a short answer, ask `$actions-nurse summary <public run URL>`. You get the
+failed step, a cited diagnostic and one next check. Omit `summary` for the
+five-field report. Public runs can include source links pinned to the failing
+commit and verified matrix labels. For offline triage, paste only a sanitized
+step and its first error with one surrounding line on each side.
+
+Rules recognize npm lockfile drift, Python import failures, TypeScript module
+resolution and assignment errors, equality mismatches and missing Pages
+artifacts. A recognized symptom does not establish its underlying cause.
 
 This is the Open Agent Hackathon 2026 Wildcard [Tinkerer] build. It keeps the useful part of a CI assistant deliberately narrow: bring it a failed run, get a reviewable diagnosis, see the related evidence, and carry forward what the team learned from the last similar incident.
 
@@ -33,7 +43,7 @@ This is the Open Agent Hackathon 2026 Wildcard [Tinkerer] build. It keeps the us
 With Node.js 20+ and Python 3.12, run this from a trusted checkout.
 
 ```sh
-npx --yes @mangeshraut712/actions-nurse@0.1.1 triage < fixtures/npm-typecheck.txt
+npx --yes @mangeshraut712/actions-nurse@0.1.2 triage < fixtures/npm-typecheck.txt
 ```
 
 Replace the fixture with a short, sanitized text file from one failed step.

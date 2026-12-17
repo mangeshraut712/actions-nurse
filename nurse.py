@@ -117,11 +117,59 @@ class MemoryRememberRequest(BaseModel):
 
 
 RULES: list[tuple[str, dict[str, str]]] = [
+    (r"npm (?:error|ERR!) (?:`npm ci` can only install packages when your package\.json and [^\n]+ are in sync|Missing: \S+ from lock file)", {
+        "summary": "npm reported a lockfile mismatch.",
+        "failing_step": "npm install",
+        "root_cause": "The lockfile does not satisfy the requested package tree.",
+        "suggested_fix": "Compare the named dependency in the manifest and lockfile used by this job at the failing revision.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
+    (r"ModuleNotFoundError: No module named ['\"][^'\"\n]+['\"]", {
+        "summary": "Python could not import a module.",
+        "failing_step": "Python import",
+        "root_cause": "The module was unavailable to the interpreter. The reason is unknown.",
+        "suggested_fix": "Compare the job's working directory and Python import path with the module location or declared dependencies.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
+    (r"\berror TS2307:|Cannot find module ['\"][^'\"\n]+['\"] or its corresponding type declarations", {
+        "summary": "TypeScript could not resolve a module or its type declarations.",
+        "failing_step": "Typecheck / tsc",
+        "root_cause": "The compiler could not resolve the import.",
+        "suggested_fix": "Compare the import at the reported line with the target path and tsconfig module resolution settings at that revision.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
+    (r"\berror TS2322:", {
+        "summary": "TypeScript reported an incompatible assignment.",
+        "failing_step": "Typecheck / tsc",
+        "root_cause": "The assigned value does not match the required type.",
+        "suggested_fix": "Compare the assigned value with the declared type at the reported source line.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
+    (r'No artifacts named "github-pages" were found for this workflow run', {
+        "summary": "Deployment could not find the github-pages artifact.",
+        "failing_step": "Pages deployment",
+        "root_cause": "The named artifact was unavailable to this deployment. The reason is unknown.",
+        "suggested_fix": "Compare the upload step's recorded artifact name and ID with the deployment input in this run.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
+    (r"AssertionError: expected [^\n]+ to be [^\n]+ // Object\.is equality", {
+        "summary": "An equality assertion reported different values.",
+        "failing_step": "Equality assertion",
+        "root_cause": "The observed value differed from the expectation. The reason is unknown.",
+        "suggested_fix": "Compare the expected and received values against the test setup at the reported line.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
     (r"The job was not acquired by Runner of type hosted even after multiple attempts", {
         "summary": "GitHub could not assign the job to a hosted runner.",
         "failing_step": "Hosted runner allocation",
         "root_cause": "The job was not acquired. The reason is unknown.",
-        "suggested_fix": "Check the job's runner allocation notices for the requested runner label.",
+        "suggested_fix": "Compare the requested runner label and allocation notices with a successful matrix job in this run, if available.",
         "confidence": "high",
         "fix_commands": [],
     }),
@@ -167,10 +215,10 @@ RULES: list[tuple[str, dict[str, str]]] = [
         r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?E[ \t]+AssertionError|FAILED tests/|FAILED [\w./-]+\.py::",
         {
             "failing_step": "Unit tests / pytest",
-            "root_cause": "A unit test assertion no longer matches the computed result.",
-            "suggested_fix": "Open the named test, recompute expected values from fixtures, or fix the code under test.",
+            "root_cause": "The test failed. Check the exception before inferring why.",
+            "suggested_fix": "Inspect the first exception in the failed test traceback.",
             "confidence": "high",
-            "summary": "CI failed because a pytest assertion did not match.",
+            "summary": "pytest reported a failed test.",
             "fix_commands": ["pytest -q"],
         },
     ),
@@ -528,6 +576,9 @@ def enriched_triage(
 
 
 RULE_VALIDATION_TERMS = {
+    "Python import": {"python", "module", "import"},
+    "Pages deployment": {"pages", "artifact", "deploy"},
+    "Equality assertion": {"assertion", "expected", "received"},
     "Hosted runner allocation": {"runner", "allocation", "hosted", "queue"},
     "Browser tests / Playwright": {"browser", "playwright", "e2e"},
     "Typecheck / tsc": {"typecheck", "typescript", "tsc", "compile", "export", "exports"},

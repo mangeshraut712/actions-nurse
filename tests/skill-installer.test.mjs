@@ -27,6 +27,19 @@ test('packed skill works without the original checkout or a registry', t => {
   const browser = triage('Process completed with exit code 1.\nError: expect(locator).toHaveCount(expected) failed');
   assert.match(browser, /line 2 .*Playwright/);
   assert.equal(existsSync(join(cwd, 'nurse-report.md')), false);
+  for (const [input, pattern] of [
+    ['npm error Missing: pkg@1 from lock file', /lockfile mismatch/],
+    ["E   ModuleNotFoundError: No module named 'private_module'", /Python import/],
+    ["Cannot find module 'private_module' or its corresponding type declarations.", /module resolution/],
+    ['error TS2322: incompatible types', /declared type/],
+    ['Error: No artifacts named "github-pages" were found for this workflow run.', /Pages deployment/],
+    ["AssertionError: expected '84px' to be '96px' // Object.is equality", /Equality assertion/],
+  ]) {
+    const result = triage('Process completed with exit code 1.\n' + input);
+    assert.match(result, /Evidence: line 2/);
+    assert.match(result, pattern);
+    assert.doesNotMatch(result, /private_module/);
+  }
   const demo = run('demo');
   assert.match(demo, /Cause: unknown/);
   assert.match(demo, /TS2305/);
