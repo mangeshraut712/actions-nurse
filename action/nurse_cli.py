@@ -14,6 +14,30 @@ import urllib.request
 from pathlib import Path
 
 RULES = [
+    (r"The job was not acquired by Runner of type hosted even after multiple attempts", {
+        "summary": "GitHub could not assign the job to a hosted runner.",
+        "failing_step": "Hosted runner allocation",
+        "root_cause": "The job was not acquired. The reason is unknown.",
+        "suggested_fix": "Check the job's runner allocation notices for the requested runner label.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
+    (r"expect\(locator\)\.toHaveCount\(expected\) failed", {
+        "summary": "Playwright reported a locator count mismatch.",
+        "failing_step": "Browser tests / Playwright",
+        "root_cause": "The element count did not match the assertion. The reason is unknown.",
+        "suggested_fix": "Compare the expected and received counts with the items rendered by the failing revision.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
+    (r"browserType\.launch: Target page, context or browser has been closed", {
+        "summary": "Playwright lost the browser during launch.",
+        "failing_step": "Browser tests / Playwright",
+        "root_cause": "The browser closed during startup. The reason is unknown.",
+        "suggested_fix": "Inspect the first browser process error before the launch failure in the same job.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
     (r"TS2305\b|has no exported member", {
         "summary": "CI failed on TypeScript typecheck (missing module exports).",
         "failing_step": "Typecheck / tsc",
@@ -38,19 +62,19 @@ RULES = [
         "confidence": "high",
         "fix_commands": ["pytest -q"],
     }),
-    (r"heap out of memory|JavaScript heap|exit code 134|Killed", {
+    (r"JavaScript heap out of memory|FATAL ERROR: Reached heap limit", {
         "summary": "CI was killed by a JavaScript heap out-of-memory error.",
         "failing_step": "Build / bundler",
-        "root_cause": "Node process ran out of memory (OOM / exit 134).",
+        "root_cause": "The JavaScript heap reached its memory limit.",
         "suggested_fix": "Raise NODE_OPTIONS=--max-old-space-size=4096 in the workflow, or split the build job.",
         "confidence": "high",
         "fix_commands": ['echo "NODE_OPTIONS=--max-old-space-size=4096" >> $GITHUB_ENV'],
     }),
-    (r"npm ERR!|ERESOLVE|peer dep", {
+    (r"\bERESOLVE\b|unable to resolve dependency tree", {
         "summary": "CI failed while installing npm dependencies.",
         "failing_step": "npm install",
-        "root_cause": "Dependency resolution failed (peer dependency conflict).",
-        "suggested_fix": "Pin compatible versions or commit an updated lockfile and use npm ci.",
+        "root_cause": "npm could not resolve the dependency tree.",
+        "suggested_fix": "Compare the requested and installed versions in the npm resolution report.",
         "confidence": "medium",
         "fix_commands": ["npm ci"],
     }),
@@ -102,10 +126,18 @@ def with_failed_test_selector(payload: dict, log: str) -> dict:
 def rule_triage(log: str) -> dict:
     # Style codes are presentation, not part of pytest's failure signatures.
     log = re.sub(r"\x1b\[[0-9;]*m", "", log)
-    # Check the specific runner-capacity signal before broad package-manager noise.
-    for pattern, payload in sorted(RULES, key=lambda item: "ENOSPC" not in item[0]):
-        if re.search(pattern, log, re.I):
-            return {**with_failed_test_selector(payload, log), "engine": "rules", "patterns": [pattern]}
+    # Prefer the first diagnostic line. On the same line, prefer the
+    # specific rule (e.g. TS2305) over its general compiler fallback.
+    first = None
+    for pattern, payload in RULES:
+        match = re.search(pattern, log, re.I)
+        if match:
+            line = log.rfind("\n", 0, match.start()) + 1
+            if first is None or line < first[0]:
+                first = (line, pattern, payload)
+    if first is not None:
+        _, pattern, payload = first
+        return {**with_failed_test_selector(payload, log), "engine": "rules", "patterns": [pattern]}
     step = "Unknown step"
     # The failing step is the last one started, not the first (usually checkout).
     # `gh run view --log-failed` prefixes each line with "job<TAB>step<TAB>timestamp ",
@@ -117,7 +149,7 @@ def rule_triage(log: str) -> dict:
         "summary": "CI failed; no known pattern matched — inspect the last started step.",
         "failing_step": step,
         "root_cause": "Unrecognized failure signature in the pasted log.",
-        "suggested_fix": "Scroll to the first Error: line, fix that root cause, and re-run the job.",
+        "suggested_fix": "Ask the run owner for the sanitized failing step and first error with one line on either side.",
         "confidence": "low",
         "fix_commands": [],
         "engine": "rules",
@@ -126,6 +158,8 @@ def rule_triage(log: str) -> dict:
 
 
 RULE_VALIDATION_TERMS = {
+    "Hosted runner allocation": {"runner", "allocation", "hosted", "queue"},
+    "Browser tests / Playwright": {"browser", "playwright", "e2e"},
     "Typecheck / tsc": {"typecheck", "typescript", "tsc", "compile", "export", "exports"},
     "Unit tests / pytest": {"pytest", "test", "tests", "assertion", "assert"},
     "Build / bundler": {"memory", "oom", "heap", "bundler", "build"},
@@ -420,5 +454,31 @@ def main() -> int:
     return 0
 
 
+def triage_stdin() -> int:
+    """Give a read-only answer without printing log-derived step names or commands."""
+    log = sys.stdin.read(1_000_001)
+    if len(log) > 1_000_000 or not log.strip():
+        print("Provide a sanitized failing step and its first error (up to 1,000,000 characters).",
+              file=sys.stderr)
+        return 2
+    result = rule_triage(log)
+    if result["patterns"]:
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", log)
+        match = re.search(result["patterns"][0], clean, re.I)
+        line = clean.count("\n", 0, match.start()) + 1
+        print(f"Evidence: line {line} · {result['failing_step']} (inferred)")
+        print(f"Observed: {result['summary']}")
+    else:
+        print("Diagnosis: unknown. No supported failure signature in the excerpt.")
+    checks = {
+        "Unit tests / pytest": "Inspect the first failed test and compare the expected and actual values.",
+        "Runner filesystem": "Check runner disk usage before the failing step.",
+        "Build / bundler": "Compare the recorded heap limit with the memory available to the job.",
+        "Checkout / repository access": "Check whether the job has read access to the named repository.",
+    }
+    print("Next check:", checks.get(result["failing_step"] if result["patterns"] else "", result["suggested_fix"]))
+    return 0
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(triage_stdin() if sys.argv[1:] == ["--stdin"] else main())

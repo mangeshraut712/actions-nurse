@@ -6,11 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const usage = `actions-nurse demo
+actions-nurse triage < sanitized.log
 actions-nurse install --target codex|claude|cursor [--scope user|project] [--dry-run]
 actions-nurse install --dest PATH [--dry-run]`;
 
 function python(script, ...args) {
-  const path = fileURLToPath(new URL('../scripts/' + script, import.meta.url));
+  const path = fileURLToPath(new URL('../' + script, import.meta.url));
   const result = spawnSync('python3', ['-I', path, ...args], { stdio: 'inherit' });
   if (result.error) throw new Error('Cannot start python3. Check your Python 3.12 installation.');
   process.exitCode = result.status ?? 1;
@@ -18,7 +19,11 @@ function python(script, ...args) {
 
 function main([command, ...args]) {
   if (!command || command === '--help') return console.log(usage);
-  if (command === 'demo' && !args.length) return python('replay_ci_case.py');
+  if (command === 'demo' && !args.length) return python('scripts/replay_ci_case.py');
+  if (command === 'triage' && !args.length) {
+    if (process.stdin.isTTY) throw new Error('Pipe a sanitized excerpt with actions-nurse triage < sanitized.log');
+    return python('action/nurse_cli.py', '--stdin');
+  }
   if (command !== 'install') throw new Error(usage);
   const { values } = parseArgs({ args, options: {
     target: { type: 'string' }, scope: { type: 'string' },
@@ -38,7 +43,7 @@ function main([command, ...args]) {
     directory = resolve(base, 'skills', 'actions-nurse');
   }
   if (values['dry-run']) return console.log('Preview only. Destination:', directory);
-  python('package_skill.py', directory);
+  python('scripts/package_skill.py', directory);
   if (!process.exitCode) console.log('Installed Actions Nurse at', directory);
 }
 

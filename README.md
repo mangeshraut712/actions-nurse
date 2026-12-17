@@ -28,6 +28,26 @@ This is the Open Agent Hackathon 2026 Wildcard [Tinkerer] build. It keeps the us
 > authorization headers. Do not paste secrets or private incident data into a
 > hosted-model run unless that is appropriate for your environment.
 
+## Check a sanitized excerpt
+
+With Node.js 20+ and Python 3.12, run this from a trusted checkout.
+
+```sh
+node cli/actions-nurse.mjs triage < fixtures/npm-typecheck.txt
+```
+
+Replace the fixture with a short, sanitized text file from one failed step.
+This mode runs locally and prints the first matching line number, the inferred
+category and one read-only check. It does not print the input, write a report
+or use model credentials. An unmatched excerpt returns an unknown diagnosis.
+The command accepts up to one million characters.
+
+In Codex, try `$actions-nurse https://github.com/mangeshraut712/mangeshraut712.github.io/actions/runs/50062560098`.
+The [failed job](https://github.com/mangeshraut712/mangeshraut712.github.io/actions/runs/50062560098/job/154336863674)
+has a generic exit code and specific Playwright annotations. Compare the
+expected and received element counts before deciding whether the test or
+the rendered page needs attention. Public logs may expire.
+
 ## Try it offline
 
 From the repository root with Python 3.12, run the Action CLI on two bundled

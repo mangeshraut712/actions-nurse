@@ -1,6 +1,6 @@
 {
   "name": "@mangeshraut712/actions-nurse",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publishConfig": { "access": "public" },
   "description": "Triage a failed GitHub Actions run with local Rules and one evidence-backed next check.",
   "license": "MIT",

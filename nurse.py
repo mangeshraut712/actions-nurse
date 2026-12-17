@@ -117,6 +117,30 @@ class MemoryRememberRequest(BaseModel):
 
 
 RULES: list[tuple[str, dict[str, str]]] = [
+    (r"The job was not acquired by Runner of type hosted even after multiple attempts", {
+        "summary": "GitHub could not assign the job to a hosted runner.",
+        "failing_step": "Hosted runner allocation",
+        "root_cause": "The job was not acquired. The reason is unknown.",
+        "suggested_fix": "Check the job's runner allocation notices for the requested runner label.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
+    (r"expect\(locator\)\.toHaveCount\(expected\) failed", {
+        "summary": "Playwright reported a locator count mismatch.",
+        "failing_step": "Browser tests / Playwright",
+        "root_cause": "The element count did not match the assertion. The reason is unknown.",
+        "suggested_fix": "Compare the expected and received counts with the items rendered by the failing revision.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
+    (r"browserType\.launch: Target page, context or browser has been closed", {
+        "summary": "Playwright lost the browser during launch.",
+        "failing_step": "Browser tests / Playwright",
+        "root_cause": "The browser closed during startup. The reason is unknown.",
+        "suggested_fix": "Inspect the first browser process error before the launch failure in the same job.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
     (
         r"TS2305\b|has no exported member",
         {
@@ -151,10 +175,10 @@ RULES: list[tuple[str, dict[str, str]]] = [
         },
     ),
     (
-        r"heap out of memory|JavaScript heap|exit code 134|Killed",
+        r"JavaScript heap out of memory|FATAL ERROR: Reached heap limit",
         {
             "failing_step": "Build / bundler",
-            "root_cause": "Node process ran out of memory (OOM / exit 134).",
+            "root_cause": "The JavaScript heap reached its memory limit.",
             "suggested_fix": "Raise NODE_OPTIONS=--max-old-space-size=4096 in the workflow, or split the build job.",
             "confidence": "high",
             "summary": "CI was killed by a JavaScript heap out-of-memory error.",
@@ -162,11 +186,11 @@ RULES: list[tuple[str, dict[str, str]]] = [
         },
     ),
     (
-        r"npm ERR!|ERESOLVE|peer dep",
+        r"\bERESOLVE\b|unable to resolve dependency tree",
         {
             "failing_step": "npm install",
-            "root_cause": "Dependency resolution failed (peer dependency conflict).",
-            "suggested_fix": "Pin compatible versions or commit an updated lockfile and use npm ci.",
+            "root_cause": "npm could not resolve the dependency tree.",
+            "suggested_fix": "Compare the requested and installed versions in the npm resolution report.",
             "confidence": "medium",
             "summary": "CI failed while installing npm dependencies.",
             "fix_commands": ["npm ci", "npm explain <package-name>"],
@@ -254,10 +278,18 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
 def rule_triage(log: str) -> TriageResult:
     # Style codes are presentation, not part of pytest's failure signatures.
     log = re.sub(r"\x1b\[[0-9;]*m", "", log)
-    # Check the specific runner-capacity signal before broad package-manager noise.
-    for pattern, payload in sorted(RULES, key=lambda item: "ENOSPC" not in item[0]):
-        if re.search(pattern, log, re.I):
-            return result_from_data(with_failed_test_selector(payload, log), engine="rules", patterns=[pattern])
+    # Prefer the first diagnostic line. On the same line, prefer the
+    # specific rule (e.g. TS2305) over its general compiler fallback.
+    first = None
+    for pattern, payload in RULES:
+        match = re.search(pattern, log, re.I)
+        if match:
+            line = log.rfind("\n", 0, match.start()) + 1
+            if first is None or line < first[0]:
+                first = (line, pattern, payload)
+    if first is not None:
+        _, pattern, payload = first
+        return result_from_data(with_failed_test_selector(payload, log), engine="rules", patterns=[pattern])
     step = "Unknown step"
     # The failing step is the last one started, not the first (usually checkout).
     # `gh run view --log-failed` prefixes each line with "job<TAB>step<TAB>timestamp ",
@@ -271,7 +303,7 @@ def rule_triage(log: str) -> TriageResult:
         "summary": "CI failed; no known pattern matched — inspect the last started step.",
         "failing_step": step,
         "root_cause": "Unrecognized failure signature in the pasted log.",
-        "suggested_fix": "Start with the first Error: line, fix that root cause, and re-run the job.",
+        "suggested_fix": "Ask the run owner for the sanitized failing step and first error with one line on either side.",
         "confidence": "low",
     }, engine="rules")
 
@@ -496,6 +528,8 @@ def enriched_triage(
 
 
 RULE_VALIDATION_TERMS = {
+    "Hosted runner allocation": {"runner", "allocation", "hosted", "queue"},
+    "Browser tests / Playwright": {"browser", "playwright", "e2e"},
     "Typecheck / tsc": {"typecheck", "typescript", "tsc", "compile", "export", "exports"},
     "Unit tests / pytest": {"pytest", "test", "tests", "assertion", "assert"},
     "Build / bundler": {"memory", "oom", "heap", "bundler", "build"},

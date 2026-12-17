@@ -154,6 +154,45 @@ class RuleSignatureTests(unittest.TestCase):
                 self.assertIn("missing module exports", report["summary"])
                 self.assertNotIn("rebase", str(report))
 
+    def test_runner_acquisition_needs_explicit_evidence(self):
+        warning = "Due to capacity constraints, jobs may experience longer queue times."
+        failure = "The job was not acquired by Runner of type hosted even after multiple attempts"
+        for surface, result in self.diagnoses(warning + "\nJob cancelled"):
+            with self.subTest(surface=surface):
+                self.assertFalse(result["patterns"])
+        for surface, result in self.diagnoses(failure + "\n" + warning):
+            with self.subTest(surface=surface):
+                self.assertEqual(result["failing_step"], "Hosted runner allocation")
+                self.assertNotIn("capacity", result["root_cause"])
+                self.assertFalse(result["fix_commands"])
+
+    def test_browser_annotations_survive_generic_exit_and_npm_wrappers(self):
+        for error, detail in [
+            ("Error: expect(locator).toHaveCount(expected) failed\nExpected: 106\nReceived: 105", "count"),
+            ("Error: browserType.launch: Target page, context or browser has been closed", "launch"),
+        ]:
+            log = "Process completed with exit code 1.\n" + error + "\nnpm ERR! command failed"
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, detail=detail):
+                    self.assertEqual(result["failing_step"], "Browser tests / Playwright")
+                    self.assertIn(detail, result["summary"].lower())
+                    self.assertEqual(result["fix_commands"], [])
+                    self.assertNotIn("npm", result["root_cause"])
+
+    def test_weak_signals_do_not_imply_a_specific_cause(self):
+        for log in ("Killed", "exit code 134", "npm ERR! command failed", "peer dependency warning",
+                    "Process completed with exit code 1.", "curl: (7) Failed to connect",
+                    "await expect(locator).toHaveCount(106)", "browserType.launch()"):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, log=log):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertNotIn("re-run", result["suggested_fix"])
+
+    def test_first_diagnostic_wins_over_downstream_errors(self):
+        for surface, result in self.diagnoses("error TS2322: incompatible types\nerror TS2305: missing export"):
+            with self.subTest(surface=surface):
+                self.assertNotIn("export", result["summary"])
+
 
 if __name__ == "__main__":
     unittest.main()
