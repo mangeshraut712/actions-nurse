@@ -415,3 +415,4 @@ docs/README.md           Current and historical documentation map
 
 MIT licensed. Built for the Open Agent Hackathon 2026 Wildcard [Tinkerer] track.
 
+[Repository guide](https://github.com/mangeshraut712/actions-nurse/blob/main/REPOSITORY_GUIDE.md) · [Contributing](CONTRIBUTING.md) · [Agent instructions](https://github.com/mangeshraut712/actions-nurse/blob/main/AGENTS.md)
