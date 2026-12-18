@@ -10,6 +10,24 @@ permissions:
   contents: read
 
 jobs:
+  verify-success:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    steps:
+      - name: Confirm the CI verification job passed for this attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            | jq -e 'any(.jobs[]; .name == "verify" and .conclusion == "success")'
+          echo "CI verification passed for run $RUN_ID, attempt $ATTEMPT. No failure diagnosis was needed." >> "$GITHUB_STEP_SUMMARY"
+
   triage:
     if: ${{ github.event.workflow_run.conclusion == 'failure' }}
     runs-on: ubuntu-latest
