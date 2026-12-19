@@ -77,6 +77,10 @@ class UnknownStepSecretRedactionTests(unittest.TestCase):
             ("GitHubToken=SYNTHETIC_PASCAL_GITHUB", "SYNTHETIC_PASCAL_GITHUB"),
             ("DbPassword=SYNTHETIC_PASCAL_PASSWORD", "SYNTHETIC_PASCAL_PASSWORD"),
             ("accessKey=SYNTHETIC_ACCESS_KEY", "SYNTHETIC_ACCESS_KEY"),
+            ("SECRET_KEY=SYNTHETIC_SECRET_KEY", "SYNTHETIC_SECRET_KEY"),
+            ("ACCESS_KEY=SYNTHETIC_UPPER_ACCESS_KEY", "SYNTHETIC_UPPER_ACCESS_KEY"),
+            ("PRIVATE_KEY=SYNTHETIC_PRIVATE_KEY", "SYNTHETIC_PRIVATE_KEY"),
+            ("private_key=SYNTHETIC_PRIVATE_KEY_SNAKE", "SYNTHETIC_PRIVATE_KEY_SNAKE"),
             ("apiToken: Basic SYNTHETIC_BASIC_VALUE", "SYNTHETIC_BASIC_VALUE"),
             ("apiToken: token SYNTHETIC_TOKEN_VALUE", "SYNTHETIC_TOKEN_VALUE"),
         )
@@ -86,7 +90,13 @@ class UnknownStepSecretRedactionTests(unittest.TestCase):
                     redacted = redact(text)
                     self.assertNotIn(secret, redacted)
                     self.assertIn("[redacted]", redacted)
-        for text in ("token counts differ", "password validation failed", "notoken=visible", "mytoken=visible"):
+        for text in (
+            "token counts differ",
+            "password validation failed",
+            "notoken=visible",
+            "mytoken=visible",
+            "primaryKey=1",
+        ):
             for surface, redact in (("app", redact_secrets), ("action", CLI.redact_secrets)):
                 with self.subTest(surface=surface, text=text):
                     self.assertEqual(redact(text), text)
