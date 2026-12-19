@@ -274,9 +274,11 @@ RULES: list[tuple[str, dict[str, str]]] = [
 
 # Conservative token/secret forms that can appear in a failed job log or a
 # model echo of that log. Keep this aligned with the Action CLI redactor.
+# Match one credential value. Repeating this group would treat a header's
+# closing quote as a new quoted secret and swallow the rest of the log.
 _SECRET_VALUE = (
     r"(?:\"(?:\\(?:[\s\S]|$)|[^\"\\])*(?:\"|$)|"
-    r"'(?:\\(?:[\s\S]|$)|[^'\\])*(?:'|$)|[^\s,;\"'])+"
+    r"'(?:\\(?:[\s\S]|$)|[^'\\])*(?:'|$)|[^\s,;\"']+)"
 )
 _URL_USERINFO = re.compile(r"(://)[^/\s:@]+:[^/\s@]+@")
 _LOG_SECRET = re.compile(

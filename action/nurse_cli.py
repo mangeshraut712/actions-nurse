@@ -174,9 +174,11 @@ def with_failed_test_selector(payload: dict, log: str) -> dict:
 
 # Keep this credential grammar aligned with nurse.py. The Action ships as a
 # single file, so the redactor lives here rather than in a shared module.
+# Match one credential value. Repeating this group would treat a header's
+# closing quote as a new quoted secret and swallow the rest of the log.
 _SECRET_VALUE = (
     r"(?:\"(?:\\(?:[\s\S]|$)|[^\"\\])*(?:\"|$)|"
-    r"'(?:\\(?:[\s\S]|$)|[^'\\])*(?:'|$)|[^\s,;\"'])+"
+    r"'(?:\\(?:[\s\S]|$)|[^'\\])*(?:'|$)|[^\s,;\"']+)"
 )
 _URL_USERINFO = re.compile(r"(://)[^/\s:@]+:[^/\s@]+@")
 _LOG_SECRET = re.compile(

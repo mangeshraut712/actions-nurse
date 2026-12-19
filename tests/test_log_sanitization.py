@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from pydantic import ValidationError
 
-from nurse import TriageRequest, enriched_triage, gemma_triage, rule_triage
+from nurse import TriageRequest, enriched_triage, gemma_triage, redact_secrets, rule_triage
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,6 +61,19 @@ class UnknownStepSecretRedactionTests(unittest.TestCase):
                     self.assertNotIn(secret, result["failing_step"])
                     self.assertIn("[redacted]", result["failing_step"])
                     self.assertIn(kept, result["failing_step"])
+
+    def test_quoted_authorization_header_does_not_swallow_later_diagnostics(self) -> None:
+        log = (
+            '##[group]Run curl -H "Authorization: Bearer SYNTHETIC_VALUE" https://example.test\n'
+            "custom-build: unsupported target architecture\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        for surface, redact in (("app", redact_secrets), ("action", CLI.redact_secrets)):
+            with self.subTest(surface=surface):
+                redacted = redact(log)
+                self.assertNotIn("SYNTHETIC_VALUE", redacted)
+                self.assertIn("custom-build: unsupported target architecture", redacted)
+                self.assertIn("[redacted]", redacted)
 
     def test_plain_unknown_step_names_are_unchanged(self) -> None:
         for surface, result in self.diagnoses(unknown_step_log("make lint")):
@@ -129,6 +142,17 @@ class GemmaSecretForwardingTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertNotIn(NAMED_SECRET, captured["body"])
         self.assertIn("[redacted]", captured["body"])
+
+        captured.clear()
+        quoted_header_log = (
+            '##[group]Run curl -H "Authorization: Bearer SYNTHETIC_VALUE" https://example.test\n'
+            "custom-build: unsupported target architecture\n"
+        )
+        with patch.object(CLI.urllib.request, "urlopen", capture):
+            result = CLI.gemma_triage(quoted_header_log, "gemma-test", "test-key")
+        self.assertIsNotNone(result)
+        self.assertNotIn("SYNTHETIC_VALUE", captured["body"])
+        self.assertIn("custom-build: unsupported target architecture", captured["body"])
 
     def test_gemma_echoed_secrets_are_redacted_from_the_action_result(self) -> None:
         class _Resp:
