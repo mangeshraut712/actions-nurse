@@ -195,10 +195,12 @@ _LOG_SECRET = re.compile(
     r"|\b[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b",
     re.IGNORECASE,
 )
-# Case-sensitive so camelCase keys match without treating notoken= as a secret.
+# Case-sensitive so camelCase and PascalCase keys match without treating notoken= as a secret.
 _CAMEL_SECRET = re.compile(
-    r"[\"']?\b[a-z][A-Za-z0-9]*?(?:Token|Password|Secret|ApiKey|AccessToken|"
-    r"RefreshToken|ClientSecret|AuthToken)[\"']?\s*[:=]\s*" + _SECRET_VALUE
+    r"[\"']?\b(?:[A-Za-z][A-Za-z0-9]*?)?(?:Token|Password|Secret|ApiKey|AccessToken|"
+    r"RefreshToken|ClientSecret|AuthToken|AccessKey|SecretKey|PrivateKey|"
+    r"accessKey|secretKey|privateKey)[\"']?\s*[:=]\s*"
+    r"(?:(?i:Bearer|Basic|token)\s+)?" + _SECRET_VALUE
 )
 
 

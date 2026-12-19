@@ -73,6 +73,12 @@ class UnknownStepSecretRedactionTests(unittest.TestCase):
             ("authToken=SYNTHETIC_AUTH_TOKEN", "SYNTHETIC_AUTH_TOKEN"),
             ("githubToken=SYNTHETIC_GITHUB_TOKEN", "SYNTHETIC_GITHUB_TOKEN"),
             ("dbPassword=SYNTHETIC_DB_PASSWORD", "SYNTHETIC_DB_PASSWORD"),
+            ("ApiToken=SYNTHETIC_PASCAL_TOKEN", "SYNTHETIC_PASCAL_TOKEN"),
+            ("GitHubToken=SYNTHETIC_PASCAL_GITHUB", "SYNTHETIC_PASCAL_GITHUB"),
+            ("DbPassword=SYNTHETIC_PASCAL_PASSWORD", "SYNTHETIC_PASCAL_PASSWORD"),
+            ("accessKey=SYNTHETIC_ACCESS_KEY", "SYNTHETIC_ACCESS_KEY"),
+            ("apiToken: Basic SYNTHETIC_BASIC_VALUE", "SYNTHETIC_BASIC_VALUE"),
+            ("apiToken: token SYNTHETIC_TOKEN_VALUE", "SYNTHETIC_TOKEN_VALUE"),
         )
         for text, secret in cases:
             for surface, redact in (("app", redact_secrets), ("action", CLI.redact_secrets)):
