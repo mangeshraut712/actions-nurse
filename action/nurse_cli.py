@@ -195,12 +195,18 @@ _LOG_SECRET = re.compile(
     r"|\b[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b",
     re.IGNORECASE,
 )
+# Case-sensitive so camelCase keys match without treating notoken= as a secret.
+_CAMEL_SECRET = re.compile(
+    r"[\"']?\b[a-z][A-Za-z0-9]*?(?:Token|Password|Secret|ApiKey|AccessToken|"
+    r"RefreshToken|ClientSecret|AuthToken)[\"']?\s*[:=]\s*" + _SECRET_VALUE
+)
 
 
 def redact_secrets(value: object) -> str:
     """Replace credential-shaped text before it is displayed or forwarded."""
     text = _URL_USERINFO.sub(r"\1[redacted]@", str(value or ""))
-    return _LOG_SECRET.sub("[redacted]", text)
+    text = _LOG_SECRET.sub("[redacted]", text)
+    return _CAMEL_SECRET.sub("[redacted]", text)
 
 
 def normalize_log_text(log: str) -> str:
