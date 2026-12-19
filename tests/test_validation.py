@@ -127,7 +127,8 @@ class GemmaValidationTests(unittest.TestCase):
                 )
             record = json.loads(trace.read_text(encoding="utf-8"))
 
-        self.assertIn(raw_marker, result.failing_step)  # User response stays useful.
+        self.assertNotIn(raw_marker, result.failing_step)
+        self.assertIn("deploy", result.failing_step)
         self.assertEqual(record["rules"]["failing_step"], "Unrecognized CI failure")
         self.assertEqual(record["final"]["failing_step"], "Unrecognized CI failure")
         self.assertNotIn(raw_marker, json.dumps(record))

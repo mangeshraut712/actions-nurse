@@ -79,6 +79,9 @@ class RuleSignatureTests(unittest.TestCase):
             "Run node --test\nAssertionError [ERR_ASSERTION]: expected 1 to equal 2",
             "Run mocha\nAssertionError: expected 1 to equal 2",
             "Run python -m unittest\nAssertionError: 1 != 2",
+            "npm WARN authentication failed? retrying without credentials",
+            "The TLS handshake Authentication failed for proxy",
+            "error: Authentication failed",
         ):
             for surface, result in self.diagnoses(log):
                 with self.subTest(surface=surface, log=log):
@@ -91,6 +94,7 @@ class RuleSignatureTests(unittest.TestCase):
             "git@github.com: Permission denied (publickey).",
             "remote: Permission to owner/repository.git denied to user.",
             "fatal: could not read Username for 'https://github.com'",
+            "fatal: Authentication failed for 'https://github.com/acme/private.git/'",
         ):
             for surface, result in self.diagnoses(log):
                 with self.subTest(surface=surface, log=log):
