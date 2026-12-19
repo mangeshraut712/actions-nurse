@@ -62,6 +62,25 @@ class UnknownStepSecretRedactionTests(unittest.TestCase):
                     self.assertIn("[redacted]", result["failing_step"])
                     self.assertIn(kept, result["failing_step"])
 
+    def test_prefixed_secret_names_and_token_authorization_scheme_are_redacted(self) -> None:
+        cases = (
+            ("NPM_TOKEN=SYNTHETIC_NPM_TOKEN_VALUE", "SYNTHETIC_NPM_TOKEN_VALUE"),
+            ("DB_PASSWORD=SYNTHETIC_DB_PASSWORD", "SYNTHETIC_DB_PASSWORD"),
+            ("MY_API_KEY=SYNTHETIC_API_KEY_VALUE", "SYNTHETIC_API_KEY_VALUE"),
+            ("GITHUB_TOKEN=SYNTHETIC_GITHUB_TOKEN", "SYNTHETIC_GITHUB_TOKEN"),
+            ("Authorization: token SYNTHETIC_AUTH_TOKEN_VALUE", "SYNTHETIC_AUTH_TOKEN_VALUE"),
+        )
+        for text, secret in cases:
+            for surface, redact in (("app", redact_secrets), ("action", CLI.redact_secrets)):
+                with self.subTest(surface=surface, text=text):
+                    redacted = redact(text)
+                    self.assertNotIn(secret, redacted)
+                    self.assertIn("[redacted]", redacted)
+        for text in ("token counts differ", "password validation failed"):
+            for surface, redact in (("app", redact_secrets), ("action", CLI.redact_secrets)):
+                with self.subTest(surface=surface, text=text):
+                    self.assertEqual(redact(text), text)
+
     def test_quoted_authorization_header_does_not_swallow_later_diagnostics(self) -> None:
         log = (
             '##[group]Run curl -H "Authorization: Bearer SYNTHETIC_VALUE" https://example.test\n'

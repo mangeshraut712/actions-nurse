@@ -183,16 +183,16 @@ _SECRET_VALUE = (
 _URL_USERINFO = re.compile(r"(://)[^/\s:@]+:[^/\s@]+@")
 _LOG_SECRET = re.compile(
     r"(?:https?://)?hooks\.slack\.com/services/[A-Za-z0-9]+/[A-Za-z0-9]+/[A-Za-z0-9]+"
-    r"|\b(?:gh[pousr]|github_pat)_[A-Za-z0-9_\-]+\b"
+    r"|[\"']?\b[\w-]*(?:authorization|proxy-authorization|Bearer|token|password|api[_ -]?key|"
+    r"access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|secret|_authToken)[\"']?\s*[:=]\s*"
+    r"(?:(?:Bearer|Basic|token)\s+)?" + _SECRET_VALUE
+    + r"|[\"']?[\w-]*(?:access_key_id|secret_access_key)[\"']?\s*[:=]\s*" + _SECRET_VALUE
+    + r"|\bBearer\s+" + _SECRET_VALUE
+    + r"|\b(?:gh[pousr]|github_pat)_[A-Za-z0-9_\-]+\b"
     r"|\bAKIA[0-9A-Z]{16}\b"
     r"|\bAIza[0-9A-Za-z\-_]{20,}\b"
     r"|\b(?:npm_|hf_|glpat-|sk-|xox[bapecs]-|gsk_|xai-|sk_live_|sk_test_|dop_v1_|pypi-|sntrys_|whsec_|rk_live_|rk_test_|xoxs-|xapp-)[A-Za-z0-9_\-]+"
-    r"|\b[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"
-    r"|[\"']?\b(?:authorization|proxy-authorization|Bearer|token|password|api[_ -]?key|"
-    r"access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|secret|_authToken)[\"']?\s*[:=]\s*"
-    r"(?:(?:Bearer|Basic)\s+)?" + _SECRET_VALUE
-    + r"|[\"']?[\w-]*(?:access_key_id|secret_access_key)[\"']?\s*[:=]\s*" + _SECRET_VALUE
-    + r"|\bBearer\s+" + _SECRET_VALUE,
+    r"|\b[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b",
     re.IGNORECASE,
 )
 
