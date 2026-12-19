@@ -23,6 +23,18 @@ class FailedTestSelectorTests(unittest.TestCase):
         )
         self.assertEqual(selector(log), ["pytest -q tests/test_api.py::test_triage"])
 
+    def test_crlf_failed_summary_without_a_reason_still_selects_the_test(self) -> None:
+        log = (
+            "==================== short test summary info ====================\r\n"
+            "FAILED tests/test_api.py::test_triage\r\n"
+            "1 failed, 3 passed in 0.12s\r\n"
+        )
+        self.assertEqual(selector(log), ["pytest -q tests/test_api.py::test_triage"])
+        self.assertEqual(
+            rule_triage(log)["fix_commands"],
+            ["pytest -q tests/test_api.py::test_triage"],
+        )
+
     def test_gh_run_view_prefix_and_timestamp_are_tolerated(self) -> None:
         log = (
             "short test summary info\n"
