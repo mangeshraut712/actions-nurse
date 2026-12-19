@@ -183,7 +183,7 @@ _SECRET_VALUE = (
 _URL_USERINFO = re.compile(r"(://)[^/\s:@]+:[^/\s@]+@")
 _LOG_SECRET = re.compile(
     r"(?:https?://)?hooks\.slack\.com/services/[A-Za-z0-9]+/[A-Za-z0-9]+/[A-Za-z0-9]+"
-    r"|[\"']?\b[\w-]*(?:authorization|proxy-authorization|Bearer|token|password|api[_ -]?key|"
+    r"|[\"']?\b(?:[\w-]*[_-])?(?:authorization|proxy-authorization|Bearer|token|password|api[_ -]?key|"
     r"access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|secret|_authToken)[\"']?\s*[:=]\s*"
     r"(?:(?:Bearer|Basic|token)\s+)?" + _SECRET_VALUE
     + r"|[\"']?[\w-]*(?:access_key_id|secret_access_key)[\"']?\s*[:=]\s*" + _SECRET_VALUE

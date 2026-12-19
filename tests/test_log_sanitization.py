@@ -76,7 +76,7 @@ class UnknownStepSecretRedactionTests(unittest.TestCase):
                     redacted = redact(text)
                     self.assertNotIn(secret, redacted)
                     self.assertIn("[redacted]", redacted)
-        for text in ("token counts differ", "password validation failed"):
+        for text in ("token counts differ", "password validation failed", "notoken=visible", "mytoken=visible"):
             for surface, redact in (("app", redact_secrets), ("action", CLI.redact_secrets)):
                 with self.subTest(surface=surface, text=text):
                     self.assertEqual(redact(text), text)
