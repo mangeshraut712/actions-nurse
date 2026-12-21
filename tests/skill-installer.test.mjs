@@ -26,6 +26,11 @@ test('packed skill works without the original checkout or a registry', t => {
   assert.equal(existsSync(join(cwd, 'MARKER')), false);
   const browser = triage('Process completed with exit code 1.\nError: expect(locator).toHaveCount(expected) failed');
   assert.match(browser, /line 2 .*Playwright/);
+  for (const separator of ['\n', '\r\n', '\r']) {
+    const pytest = triage(['Process completed with exit code 1.',
+      '\x1b[31mE   AssertionError: fixture did not match\x1b[0m', ''].join(separator));
+    assert.match(pytest, /Evidence: line 2 .*pytest/, JSON.stringify(separator));
+  }
   assert.equal(existsSync(join(cwd, 'nurse-report.md')), false);
   for (const [input, pattern] of [
     ['npm error Missing: pkg@1 from lock file', /lockfile mismatch/],

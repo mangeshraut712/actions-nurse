@@ -217,9 +217,13 @@ def normalize_log_text(log: str) -> str:
     return log.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def normalize_rule_input(log: str) -> str:
+    """Use identical text for rule matching and evidence line numbers."""
+    return normalize_log_text(re.sub(r"\x1b\[[0-9;]*m", "", log))
+
+
 def rule_triage(log: str) -> dict:
-    # Style codes are presentation, not part of pytest's failure signatures.
-    log = normalize_log_text(re.sub(r"\x1b\[[0-9;]*m", "", log))
+    log = normalize_rule_input(log)
     # Prefer the first diagnostic line. On the same line, prefer the
     # specific rule (e.g. TS2305) over its general compiler fallback.
     first = None
@@ -570,7 +574,7 @@ def triage_stdin() -> int:
         return 2
     result = rule_triage(log)
     if result["patterns"]:
-        clean = re.sub(r"\x1b\[[0-9;]*m", "", log)
+        clean = normalize_rule_input(log)
         match = re.search(result["patterns"][0], clean, re.I)
         line = clean.count("\n", 0, match.start()) + 1
         print(f"Evidence: line {line} · {result['failing_step']} (inferred)")
