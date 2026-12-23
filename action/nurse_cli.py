@@ -477,6 +477,7 @@ def _unknown_failing_step(log: str) -> str:
     current_is_action = False
     in_post_cleanup = False
     current_job = None
+    current_gh_step = None
     uses_group_banners = "##[group]Run " in log
     for index, line in enumerate(log.splitlines()):
         job = _gh_job_name(line)
@@ -486,6 +487,11 @@ def _unknown_failing_step(log: str) -> str:
                 in_post_cleanup = False
                 current_step = _gh_step_name(line) or "Unknown step"
             current_job = job
+        gh_step = _gh_step_name(line)
+        if gh_step is not None and gh_step != current_gh_step:
+            current_gh_step = gh_step
+            if gh_step.casefold() == "complete job":
+                current_step = "Complete job"
         payload = _line_payload(line)
         if _is_job_setup_marker(payload):
             current_is_action = False
@@ -495,7 +501,8 @@ def _unknown_failing_step(log: str) -> str:
         if _is_job_complete_marker(line, payload):
             current_is_action = False
             in_post_cleanup = False
-            continue
+            if payload.strip().casefold() in {"complete job", "cleaning up orphan processes"}:
+                current_step = _gh_step_name(line) or "Complete job"
         command = _run_command(
             payload,
             allow_bare_run=(not in_post_cleanup) or (not uses_group_banners),

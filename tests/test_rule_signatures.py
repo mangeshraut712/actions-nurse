@@ -398,6 +398,27 @@ class RuleSignatureTests(unittest.TestCase):
                     self.assertNotEqual(result["failing_step"], "actions/upload-artifact@v4")
                     self.assertNotEqual(result["failing_step"], "Post job cleanup")
 
+        builtin_complete_job_failure = (
+            "build\tRun make lint\t2026-12-16T20:27:22.4013740Z ##[group]Run make lint\n"
+            "build\tRun make lint\t2026-12-16T20:27:23.0000000Z lint failed\n"
+            "build\tRun make lint\t2026-12-16T20:27:24.0000000Z ##[error]cleanup note from ::error\n"
+            "build\tComplete job\t2026-12-16T20:27:25.0000000Z ##[error]Process completed with exit code 1.\n"
+        )
+        workflow_step_named_complete_job = (
+            "build\tComplete job\t2026-12-16T20:27:22.4013740Z ##[group]Run make release\n"
+            "build\tComplete job\t2026-12-16T20:27:23.0000000Z release failed\n"
+            "build\tComplete job\t2026-12-16T20:27:24.0000000Z ##[error]Process completed with exit code 1.\n"
+        )
+        for log, expected, rejected, case in (
+            (builtin_complete_job_failure, "Complete job", "make lint", "builtin-complete-job-failure"),
+            (workflow_step_named_complete_job, "make release", "Unknown step", "workflow-step-named-complete-job"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], expected)
+                    self.assertNotEqual(result["failing_step"], rejected)
+
         continue_then_annotation = (
             "##[group]Run make lint\nlint: 3 problems\n"
             "##[error]Process completed with exit code 2.\n"
