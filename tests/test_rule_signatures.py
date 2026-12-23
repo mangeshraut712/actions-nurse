@@ -246,6 +246,7 @@ class RuleSignatureTests(unittest.TestCase):
             "----------------------------- Captured stdout call -----------------------------\n"
             "Run example\n"
             "1 passed\n"
+            "1 passed the health check in 2 seconds\n"
             "##[group]fake\n"
             "##[error]fake\n"
             "______________________________ test_xfail_second _______________________________\n"

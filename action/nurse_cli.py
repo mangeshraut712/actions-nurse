@@ -259,8 +259,13 @@ _PYTEST_SECTION_TITLES = {
     "warnings summary",
     "short test summary info",
 }
+_PYTEST_OUTCOME = r"(?:passed|failed|errors?|xfailed|xpassed|skipped|deselected|warnings?)"
+_PYTEST_COUNT = rf"\d+\s+(?:{_PYTEST_OUTCOME}|[A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*)?)"
 _PYTEST_SESSION_RESULT = re.compile(
-    r"^(?:=+\s*)?\d+\s+(?:passed|failed|errors?|xfailed|xpassed|skipped|deselected|warnings?)\b[^\n]*\bin\s+\d+(?:\.\d+)?\s*(?:seconds?|s)\b",
+    rf"^(?:=+\s*)?(?:{_PYTEST_COUNT}\s*,\s*)*\d+\s+{_PYTEST_OUTCOME}"
+    rf"(?:\s*,\s*{_PYTEST_COUNT})*"
+    rf"\s+in\s+\d+(?:\.\d+)?\s*(?:seconds?|s)"
+    rf"(?:\s+\([^)\n]+\))?(?:\s*=+)?\s*$",
     re.I,
 )
 
