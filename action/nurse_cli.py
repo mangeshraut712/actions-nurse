@@ -338,10 +338,21 @@ def mask_pytest_xfailures(log: str) -> str:
 # actions can be the first unrecognized error after every normal step succeeded.
 # continue-on-error steps can also emit an exit annotation and let the job
 # continue, so the last failure marker is the one that ended the job.
-_STEP_FAILURE_BOUNDARY = re.compile(
-    r"^(?:##\[error\].*|(?:Error: )?Process completed with exit code [1-9]\d*\.?)\s*$",
-    re.IGNORECASE,
-)
+def _is_step_failure_marker(payload: str) -> bool:
+    """Return True for a GitHub step-failure annotation without regex backtracking."""
+    text = payload.strip()
+    folded = text.casefold()
+    if folded.startswith("##[error]"):
+        return True
+    if folded.startswith("error: "):
+        folded = folded[7:]
+    prefix = "process completed with exit code "
+    if not folded.startswith(prefix):
+        return False
+    code = folded[len(prefix):]
+    if code.endswith("."):
+        code = code[:-1]
+    return bool(code) and code[0] in "123456789" and code.isdigit()
 
 
 def _step_search_lines(log: str) -> list[str]:
@@ -349,7 +360,7 @@ def _step_search_lines(log: str) -> list[str]:
     lines = log.splitlines()
     last_failure = None
     for index, line in enumerate(lines):
-        if _STEP_FAILURE_BOUNDARY.search(_line_payload(line).strip()):
+        if _is_step_failure_marker(_line_payload(line)):
             last_failure = index
     if last_failure is None:
         return lines

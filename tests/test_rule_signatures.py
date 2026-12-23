@@ -5,7 +5,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-from nurse import rule_triage
+from nurse import _is_step_failure_marker, rule_triage
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI_SPEC = importlib.util.spec_from_file_location("nurse_rule_cli", ROOT / "action" / "nurse_cli.py")
@@ -135,6 +135,22 @@ class RuleSignatureTests(unittest.TestCase):
                 self.assertEqual(result["patterns"], [])
                 self.assertEqual(result["failing_step"], "make test")
                 self.assertNotEqual(result["failing_step"], "make lint")
+
+        padded_error = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]" + (" " * 20000) + "\n"
+            "##[group]Run echo cleanup\ncleanup\n"
+        )
+        for surface, result in self.diagnoses(padded_error):
+            with self.subTest(surface=surface, case="error-marker-with-many-spaces"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["failing_step"], "make lint")
+                self.assertNotEqual(result["failing_step"], "echo cleanup")
+        padded = "##[error]" + (" " * 20000)
+        self.assertTrue(CLI._is_step_failure_marker(padded))
+        self.assertTrue(_is_step_failure_marker(padded))
+        self.assertFalse(_is_step_failure_marker("Process completed with exit code 0."))
+        self.assertTrue(_is_step_failure_marker("Error: Process completed with exit code 2."))
 
     def test_successful_tests_do_not_mask_later_checkout_failure(self) -> None:
         log = (
