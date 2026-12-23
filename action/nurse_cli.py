@@ -114,8 +114,10 @@ RULES = [
     # reports fixture/collection problems as ERROR lines, not AssertionError.
     # Keep E-lines and FAILED summary lines pytest-shaped so a generic
     # "E ..." or "failed tests/..." prose line cannot hide a later
-    # TypeScript or checkout signature.
-    (r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?(?:E[ \t]+(?:assert\b|Failed:|fixture '[^'\n]+' not found|\+|[A-Za-z_][\w.]*(?:Error|Exception|Exit|Warning|Failure|Interrupt)\b|[A-Za-z_][\w.]*:)|ERROR collecting \S+|ERROR at (?:setup|teardown) of \S+|ERROR [\w./-]+\.py(?:::[^\n]+?)?(?: - [^\n]*)?\s*$|FAILED tests/|FAILED [\w./-]+\.py::)|Interrupted: \d+ errors? during collection", {
+    # TypeScript or checkout signature. A real pytest FAILED summary names
+    # a node id (`path.py::test`); a bare `FAILED tests/` prefix is not
+    # enough, even at the start of a log line.
+    (r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?(?:E[ \t]+(?:assert\b|Failed:|fixture '[^'\n]+' not found|\+|[A-Za-z_][\w.]*(?:Error|Exception|Exit|Warning|Failure|Interrupt)\b|[A-Za-z_][\w.]*:)|ERROR collecting \S+|ERROR at (?:setup|teardown) of \S+|ERROR [\w./-]+\.py(?:::[^\n]+?)?(?: - [^\n]*)?\s*$|FAILED [\w./-]+\.py::)|Interrupted: \d+ errors? during collection", {
         "summary": "pytest reported a failed test.",
         "failing_step": "Unit tests / pytest",
         "root_cause": "The test failed. Check the exception before inferring why.",

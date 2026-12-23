@@ -566,6 +566,29 @@ class RuleSignatureTests(unittest.TestCase):
             "see FAILED tests/unit in the previous job\n"
             "fatal: Authentication failed for 'https://github.com/acme/private.git/'\n"
         )
+        # A matcher that only required a line start still treated a prose
+        # `FAILED tests/` prefix as pytest evidence, including with re.I.
+        line_start_prose = (
+            "##[group]Run make lint\n"
+            "FAILED tests/style checks\n"
+            "##[error]Process completed with exit code 2.\n"
+        )
+        line_start_prose_then_typecheck = (
+            "FAILED tests/style checks\n"
+            "error TS2322: Type 'string' is not assignable to type 'number'.\n"
+        )
+        lowercase_line_start_then_checkout = (
+            "failed tests/unit\n"
+            "fatal: Authentication failed for 'https://github.com/acme/private.git/'\n"
+        )
+        prefixed_line_start_prose_then_typecheck = (
+            "build\tRun lint\t2026-11-10T10:00:00Z FAILED tests/style checks\n"
+            "build\tRun typecheck\t2026-11-10T10:00:01Z error TS2322: Type 'string' is not assignable to type 'number'.\n"
+        )
+        timestamp_line_start_prose_then_checkout = (
+            "2026-11-10T10:00:00Z FAILED tests/unit\n"
+            "2026-11-10T10:00:01Z fatal: Authentication failed for 'https://github.com/acme/private.git/'\n"
+        )
         prefixed_summary = (
             "build\tRun tests\t2026-11-10T10:00:00Z FAILED tests/test_x.py::test_y - assert 1 == 2\n"
         )
@@ -582,6 +605,28 @@ class RuleSignatureTests(unittest.TestCase):
                 self.assertTrue(result["patterns"])
         for surface, result in self.diagnoses(midline_then_checkout):
             with self.subTest(surface=surface, case="midline-then-checkout"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
+                self.assertTrue(result["patterns"])
+        for surface, result in self.diagnoses(line_start_prose):
+            with self.subTest(surface=surface, case="line-start-prose"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["confidence"], "low")
+                self.assertEqual(result["failing_step"], "make lint")
+                self.assertEqual(result["fix_commands"], [])
+        for surface, result in self.diagnoses(line_start_prose_then_typecheck):
+            with self.subTest(surface=surface, case="line-start-prose-then-typecheck"):
+                self.assertEqual(result["failing_step"], "Typecheck / tsc")
+                self.assertTrue(result["patterns"])
+        for surface, result in self.diagnoses(lowercase_line_start_then_checkout):
+            with self.subTest(surface=surface, case="lowercase-line-start-then-checkout"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
+                self.assertTrue(result["patterns"])
+        for surface, result in self.diagnoses(prefixed_line_start_prose_then_typecheck):
+            with self.subTest(surface=surface, case="prefixed-line-start-prose-then-typecheck"):
+                self.assertEqual(result["failing_step"], "Typecheck / tsc")
+                self.assertTrue(result["patterns"])
+        for surface, result in self.diagnoses(timestamp_line_start_prose_then_checkout):
+            with self.subTest(surface=surface, case="timestamp-line-start-prose-then-checkout"):
                 self.assertEqual(result["failing_step"], "Checkout / repository access")
                 self.assertTrue(result["patterns"])
         for log, command in (
