@@ -205,6 +205,10 @@ class RuleSignatureTests(unittest.TestCase):
             with self.subTest(surface=surface, case="later-real-pytest"):
                 self.assertEqual(result["failing_step"], "Unit tests / pytest")
                 self.assertEqual(result["fix_commands"], ["pytest -q tests/test_real.py::test_real"])
+        noisy = ("=" * 20000) + "\nE       assert 1 == 2\n"
+        for surface, result in self.diagnoses(noisy):
+            with self.subTest(surface=surface, case="equals-noise"):
+                self.assertEqual(result["failing_step"], "Unit tests / pytest")
 
     def test_colored_pytest_evidence_is_recognized_without_accepting_colored_node_assertions(self) -> None:
         for log in (

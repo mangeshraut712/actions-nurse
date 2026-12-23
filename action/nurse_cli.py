@@ -228,23 +228,51 @@ def normalize_rule_input(log: str) -> str:
 
 # pytest --xfail-tb prints expected-failure tracebacks under XFAILURES even when
 # the test run itself succeeded. Those E-lines are not CI failure evidence.
-_PYTEST_XFAILURES_HEADER = re.compile(
-    r"(?im)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?=+\s*XFAILURES\s*=+\s*$"
-)
-_PYTEST_SECTION_HEADER = re.compile(
-    r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?=+.+=+\s*$"
-)
+_LOG_TIMESTAMP_PREFIX = re.compile(r"^\S+Z ")
+
+
+def _line_payload(line: str) -> str:
+    """Drop GitHub job/step and timestamp prefixes from one log line."""
+    parts = line.split("\t", 2)
+    payload = parts[2] if len(parts) == 3 else line
+    return _LOG_TIMESTAMP_PREFIX.sub("", payload, count=1)
+
+
+def _pytest_banner_title(payload: str) -> str | None:
+    """Return the banner title when a line is a pytest ==== section header."""
+    text = payload.strip()
+    if len(text) < 8 or text[0] != "=" or text[-1] != "=":
+        return None
+    left = len(text) - len(text.lstrip("="))
+    right = len(text) - len(text.rstrip("="))
+    if left < 3 or right < 3:
+        return None
+    return text[left : len(text) - right].strip()
 
 
 def mask_pytest_xfailures(log: str) -> str:
     """Blank XFAILURES sections without changing offsets or line numbers."""
     chars = list(log)
-    for header in _PYTEST_XFAILURES_HEADER.finditer(log):
-        following = _PYTEST_SECTION_HEADER.search(log, header.end())
-        end = following.start() if following else len(log)
-        for index in range(header.start(), end):
-            if chars[index] != "\n":
-                chars[index] = " "
+    offset = 0
+    masking = False
+    for line in log.splitlines(keepends=True):
+        payload = _line_payload(line.rstrip("\n"))
+        title = _pytest_banner_title(payload)
+        if masking:
+            if title is not None:
+                masking = False
+            else:
+                for index in range(offset, offset + len(line)):
+                    if chars[index] != "\n":
+                        chars[index] = " "
+                offset += len(line)
+                continue
+        if title is not None and title.casefold() == "xfailures":
+            masking = True
+            for index in range(offset, offset + len(line)):
+                if chars[index] != "\n":
+                    chars[index] = " "
+        offset += len(line)
     return "".join(chars)
 
 
