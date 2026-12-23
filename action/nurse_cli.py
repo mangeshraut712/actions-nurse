@@ -22,11 +22,19 @@ RULES = [
         "confidence": "high",
         "fix_commands": [],
     }),
-    (r"ModuleNotFoundError: No module named ['\"][^'\"\n]+['\"]|ImportError: cannot import name ['\"][^'\"\n]+['\"] from (?:partially initialized module )?['\"][^'\"\n]+['\"]", {
+    (r"ModuleNotFoundError: No module named ['\"][^'\"\n]+['\"]", {
         "summary": "Python could not import a module.",
         "failing_step": "Python import",
         "root_cause": "The module was unavailable to the interpreter. The reason is unknown.",
         "suggested_fix": "Compare the job's working directory and Python import path with the module location or declared dependencies.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
+    (r"ImportError: cannot import name ['\"][^'\"\n]+['\"] from (?:partially initialized module )?['\"][^'\"\n]+['\"]", {
+        "summary": "Python could not import a requested name.",
+        "failing_step": "Python import",
+        "root_cause": "The interpreter found the module, but the requested name was unavailable. The reason is unknown.",
+        "suggested_fix": "Compare the imported name with the exports of the referenced module at the failing revision.",
         "confidence": "high",
         "fix_commands": [],
     }),

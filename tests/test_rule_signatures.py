@@ -369,9 +369,9 @@ class FieldDiagnostics(unittest.TestCase):
             ("npm error Missing: next@16.4.6 from lock file", "npm install", "lockfile"),
             ("Run python -m pytest\nModuleNotFoundError: No module named 'plugin'", "Python import", "import path"),
             ("E   ModuleNotFoundError: No module named 'services'", "Python import", "import path"),
-            ("    from pkg import missing\nImportError: cannot import name 'missing' from 'pkg'\n", "Python import", "import path"),
-            ("ImportError: cannot import name 'missing' from 'pkg' (/usr/lib/python3.12/pkg/__init__.py)", "Python import", "import path"),
-            ("E   ImportError: cannot import name 'x' from partially initialized module 'a' (most likely due to a circular import)", "Python import", "import path"),
+            ("    from pkg import missing\nImportError: cannot import name 'missing' from 'pkg'\n", "Python import", "exports"),
+            ("ImportError: cannot import name 'missing' from 'pkg' (/usr/lib/python3.12/pkg/__init__.py)", "Python import", "exports"),
+            ("E   ImportError: cannot import name 'x' from partially initialized module 'a' (most likely due to a circular import)", "Python import", "exports"),
             ("Cannot find module '@/app/api/investigate/route' or its corresponding type declarations.", "Typecheck / tsc", "module resolution"),
             ("src/main.ts(2,4): error TS2307: Cannot find module './lib'", "Typecheck / tsc", "module resolution"),
             ("src/app.ts:2:4 - error TS2322: Type 'string' is not assignable to type 'number'.", "Typecheck / tsc", "declared type"),
@@ -385,6 +385,9 @@ class FieldDiagnostics(unittest.TestCase):
                     result = engine(log + "\nProcess completed with exit code 1.")
                     self.assertEqual(result["failing_step"], step)
                     self.assertIn(check, result["suggested_fix"])
+                    if "ImportError: cannot import name" in log:
+                        self.assertIn("requested name", result["summary"])
+                        self.assertNotIn("unavailable to the interpreter", result["root_cause"])
                     if "AttributeError" in log:
                         self.assertNotIn("assertion", result["summary"])
 
