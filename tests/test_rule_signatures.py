@@ -231,6 +231,10 @@ class RuleSignatureTests(unittest.TestCase):
         for surface, result in self.diagnoses(quiet_xfail):
             with self.subTest(surface=surface, case="quiet-xfail-then-checkout"):
                 self.assertEqual(result["failing_step"], "Checkout / repository access")
+        legacy_quiet_xfail = quiet_xfail.replace("1 xfailed in 0.01s", "1 xfailed in 0.08 seconds")
+        for surface, result in self.diagnoses(legacy_quiet_xfail):
+            with self.subTest(surface=surface, case="legacy-seconds-footer"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
         for surface, result in self.diagnoses(inner_banner):
             with self.subTest(surface=surface, case="inner-banner"):
                 self.assertEqual(result["patterns"], [])

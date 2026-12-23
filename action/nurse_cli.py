@@ -260,7 +260,7 @@ _PYTEST_SECTION_TITLES = {
     "short test summary info",
 }
 _PYTEST_SESSION_RESULT = re.compile(
-    r"^(?:=+\s*)?\d+\s+(?:passed|failed|errors?|xfailed|xpassed|skipped|deselected|warnings?)\b[^\n]*\bin\s+\d+(?:\.\d+)?s\b",
+    r"^(?:=+\s*)?\d+\s+(?:passed|failed|errors?|xfailed|xpassed|skipped|deselected|warnings?)\b[^\n]*\bin\s+\d+(?:\.\d+)?\s*(?:seconds?|s)\b",
     re.I,
 )
 
