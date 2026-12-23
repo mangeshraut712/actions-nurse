@@ -106,7 +106,7 @@ RULES = [
     # reports fixture/collection problems as ERROR lines, not AssertionError.
     # Keep E-lines pytest-shaped so a generic "E ..." log line cannot hide a
     # later TypeScript or checkout signature.
-    (r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?(?:E[ \t]+(?:assert\b|Failed:|fixture '[^'\n]+' not found|\+|[A-Za-z_][\w.]*(?:Error|Exception|Exit|Warning|Failure|Interrupt)\b)|ERROR collecting \S+|ERROR at (?:setup|teardown) of \S+|ERROR [\w./-]+\.py(?:::\S+)?(?: - .*)?$)|FAILED tests/|FAILED [\w./-]+\.py::|Interrupted: \d+ errors? during collection", {
+    (r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?(?:E[ \t]+(?:assert\b|Failed:|fixture '[^'\n]+' not found|\+|[A-Za-z_][\w.]*:)|ERROR collecting \S+|ERROR at (?:setup|teardown) of \S+|ERROR [\w./-]+\.py(?:::[^\n]+?)?(?: - [^\n]*)?\s*$)|FAILED tests/|FAILED [\w./-]+\.py::|Interrupted: \d+ errors? during collection", {
         "summary": "pytest reported a failed test.",
         "failing_step": "Unit tests / pytest",
         "root_cause": "The test failed. Check the exception before inferring why.",
@@ -250,6 +250,33 @@ def _pytest_banner_title(payload: str) -> str | None:
     return text[left : len(text) - right].strip()
 
 
+_PYTEST_SECTION_TITLES = {
+    "failures",
+    "errors",
+    "xfailures",
+    "xpasses",
+    "passes",
+    "warnings summary",
+    "short test summary info",
+}
+_PYTEST_SESSION_RESULT = re.compile(
+    r"^(?:=+\s*)?\d+\s+(?:passed|failed|errors?|xfailed|xpassed|skipped|deselected|warnings?)\b",
+    re.I,
+)
+
+
+def _ends_pytest_xfailures(payload: str, title: str | None) -> bool:
+    """Stop masking at a real pytest section, session footer, or later CI step."""
+    if title is not None:
+        folded = title.casefold()
+        if folded in _PYTEST_SECTION_TITLES or _PYTEST_SESSION_RESULT.search(title):
+            return True
+    text = payload.strip()
+    if _PYTEST_SESSION_RESULT.search(text):
+        return True
+    return "##[group]" in payload or payload.startswith("##[error]") or payload.startswith("Run ")
+
+
 def mask_pytest_xfailures(log: str) -> str:
     """Blank XFAILURES sections without changing offsets or line numbers."""
     chars = list(log)
@@ -259,7 +286,7 @@ def mask_pytest_xfailures(log: str) -> str:
         payload = _line_payload(line.rstrip("\n"))
         title = _pytest_banner_title(payload)
         if masking:
-            if title is not None:
+            if _ends_pytest_xfailures(payload, title):
                 masking = False
             else:
                 for index in range(offset, offset + len(line)):

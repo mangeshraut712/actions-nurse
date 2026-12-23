@@ -124,6 +124,11 @@ class RuleSignatureTests(unittest.TestCase):
             "ERROR tests/test_api.py::test_case[a,b]\n",
             "ERROR tests/test_api.py::test_case[1/2]\n",
             "ERROR tests/test_api.py::test_fn(x)\n",
+            "ERROR tests/test_api.py::test_value[hello world]\n",
+            "ERROR test_sample.py::test_fixture_missing \n",
+            "E       ScopeMismatch: You tried to access the function scoped fixture funcfix with a module scoped request object.\n",
+            "E   ExceptionGroup: boom (1 sub-exception)\n",
+            "E   BaseExceptionGroup: boom\n",
             "ERROR test_syntax.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n",
             "2026-11-10T10:00:00.1234567Z E       assert 1 == 2\n",
             "build\tRun tests\t2026-11-10T10:00:00Z E       assert 10.0 == 12.5\n",
@@ -209,6 +214,25 @@ class RuleSignatureTests(unittest.TestCase):
         for surface, result in self.diagnoses(noisy):
             with self.subTest(surface=surface, case="equals-noise"):
                 self.assertEqual(result["failing_step"], "Unit tests / pytest")
+        quiet_xfail = (
+            "================================== XFAILURES ===================================\n"
+            "E       assert 1 == 2\n"
+            "1 xfailed in 0.01s\n"
+            "fatal: Authentication failed for repository\n"
+        )
+        inner_banner = (
+            "================================== XFAILURES ===================================\n"
+            "=== not a pytest section ===\n"
+            "E       assert 1 == 2\n"
+            "1 xfailed in 0.01s\n"
+        )
+        for surface, result in self.diagnoses(quiet_xfail):
+            with self.subTest(surface=surface, case="quiet-xfail-then-checkout"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
+        for surface, result in self.diagnoses(inner_banner):
+            with self.subTest(surface=surface, case="inner-banner"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["confidence"], "low")
 
     def test_colored_pytest_evidence_is_recognized_without_accepting_colored_node_assertions(self) -> None:
         for log in (
