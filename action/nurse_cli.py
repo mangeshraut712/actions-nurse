@@ -165,9 +165,10 @@ RULES = [
 # optionally behind the "job<TAB>step<TAB>" prefix from `gh run view --log-failed` and the
 # ISO timestamp that Actions puts on each line of a downloaded job log.
 # The node id is limited to characters that cannot change a shell command, and indented
-# assertion text (for example "E   FAILED ...") does not match.
+# assertion text (for example "E   FAILED ...") does not match. Doctest files use the
+# same `path.ext::name` shape as `.py` tests, so the selector is not limited to `.py`.
 PYTEST_FAILED_NODE = re.compile(
-    r"^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?FAILED ([\w./-]{1,100}\.py::[\w.:\[\]-]{1,80})(?: - .*)?$",
+    r"^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?FAILED ([\w./-]{1,100}\.[A-Za-z][A-Za-z0-9]{0,9}::[\w.:\[\]-]{1,80})(?: - .*)?$",
     re.M,
 )
 

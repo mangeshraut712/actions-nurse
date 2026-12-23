@@ -88,6 +88,28 @@ class FailedTestSelectorTests(unittest.TestCase):
         self.assertEqual(triage["failing_step"], "Unit tests / pytest")
         self.assertEqual(triage["fix_commands"], ["pytest -q tests/test_api.py::test_triage"])
 
+    def test_doctest_summary_lines_become_the_pytest_selector(self) -> None:
+        # pytest --doctest-glob reports `FAILED example.txt::example.txt`, not a `.py` node id.
+        log = (
+            "=========================== short test summary info ============================\n"
+            "FAILED example.txt::example.txt\n"
+            "FAILED guide.rst::guide.rst\n"
+            "2 failed in 0.01s\n"
+        )
+        self.assertEqual(selector(log), ["pytest -q example.txt::example.txt"])
+        self.assertEqual(
+            rule_triage(log)["fix_commands"],
+            ["pytest -q example.txt::example.txt"],
+        )
+        self.assertEqual(
+            selector("FAILED tests/docs.rst::docs.rst - Failed: doctest example failed\n"),
+            ["pytest -q tests/docs.rst::docs.rst"],
+        )
+
+    def test_unsafe_doctest_node_id_falls_back_to_the_whole_suite(self) -> None:
+        log = "short test summary info\nFAILED example.txt::example case\n"
+        self.assertEqual(selector(log), ["pytest -q"])
+
 
 if __name__ == "__main__":
     unittest.main()
