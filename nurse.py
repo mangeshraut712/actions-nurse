@@ -215,7 +215,9 @@ RULES: list[tuple[str, dict[str, str]]] = [
         },
     ),
     (
-        r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?E[ \t]+AssertionError|FAILED tests/|FAILED [\w./-]+\.py::",
+        # Default pytest uses assertion rewriting (`E       assert ...`) and
+        # reports fixture/collection problems as ERROR lines, not AssertionError.
+        r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?(?:E[ \t]+\S|ERROR collecting \S+|ERROR at (?:setup|teardown) of \S+|ERROR [\w./-]+\.py(?:::[\w.:\[\]-]+)?(?:\s|$))|FAILED tests/|FAILED [\w./-]+\.py::|Interrupted: \d+ errors? during collection",
         {
             "failing_step": "Unit tests / pytest",
             "root_cause": "The test failed. Check the exception before inferring why.",

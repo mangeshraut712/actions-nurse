@@ -110,6 +110,44 @@ class RuleSignatureTests(unittest.TestCase):
                 with self.subTest(surface=surface, log=log):
                     self.assertEqual(result["failing_step"], "Unit tests / pytest")
 
+    def test_default_pytest_excerpts_and_error_summaries_are_recognized(self) -> None:
+        # Assertion rewriting omits the word AssertionError on the E-line, which
+        # is the excerpt the offline paste path asks for.
+        recognized = (
+            "    assert 1 == 2\nE       assert 1 == 2\n\ntest_sample.py:2: AssertionError\n",
+            "    with pytest.raises(ValueError):\nE       Failed: DID NOT RAISE ValueError\n",
+            "    raise RuntimeError('boom')\nE   RuntimeError: boom\n",
+            "E       fixture 'client' not found\n>       available fixtures: cache\n",
+            "ERROR collecting test_syntax.py\nE   SyntaxError: '(' was never closed\n",
+            "ERROR at setup of test_fixture_missing\nE       fixture 'client' not found\n",
+            "ERROR test_sample.py::test_fixture_missing\n1 error in 0.01s\n",
+            "ERROR test_syntax.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n",
+            "2026-11-10T10:00:00.1234567Z E       assert 1 == 2\n",
+            "build\tRun tests\t2026-11-10T10:00:00Z E       assert 10.0 == 12.5\n",
+            "\x1b[31mE       assert 1 == 2\x1b[0m\n",
+            "E       assert 1 == 2\r\ntest_sample.py:2: AssertionError\r\n",
+        )
+        for log in recognized:
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, log=log):
+                    self.assertEqual(result["failing_step"], "Unit tests / pytest")
+                    self.assertTrue(result["patterns"])
+                    self.assertEqual(result["suggested_fix"], "Inspect the first exception in the failed test traceback.")
+
+        unknown = (
+            "Run python -m unittest\nAssertionError: 1 != 2\n",
+            "Run mocha\nAssertionError: expected 1 to equal 2\n",
+            "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal\n",
+            "The log said E assert something happened\n",
+            "ERROR: file or directory not found: missing_mod.py\n",
+            "ERROR: pip's dependency resolver does not currently take into account\n",
+        )
+        for log in unknown:
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, log=log):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["confidence"], "low")
+
     def test_colored_pytest_evidence_is_recognized_without_accepting_colored_node_assertions(self) -> None:
         for log in (
             "\x1b[1m\x1b[31mE       AssertionError: assert 1 == 2\x1b[0m",
