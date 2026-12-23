@@ -549,6 +549,51 @@ class RuleSignatureTests(unittest.TestCase):
             with self.subTest(surface=surface):
                 self.assertEqual(result["failing_step"], "Unit tests / pytest")
 
+    def test_failed_tests_prose_is_not_pytest_evidence(self) -> None:
+        # The pytest summary matcher used to accept "FAILED tests/" anywhere,
+        # including ordinary English, so a lint or prose line could hide a later
+        # TypeScript or checkout signature.
+        prose_only = (
+            "##[group]Run make lint\n"
+            "The linter failed tests/style checks\n"
+            "##[error]Process completed with exit code 2.\n"
+        )
+        prose_then_typecheck = (
+            "The linter failed tests/style checks\n"
+            "error TS2322: Type 'string' is not assignable to type 'number'.\n"
+        )
+        midline_then_checkout = (
+            "see FAILED tests/unit in the previous job\n"
+            "fatal: Authentication failed for 'https://github.com/acme/private.git/'\n"
+        )
+        prefixed_summary = (
+            "build\tRun tests\t2026-11-10T10:00:00Z FAILED tests/test_x.py::test_y - assert 1 == 2\n"
+        )
+        timestamp_summary = "2026-11-10T10:00:00Z FAILED unit/test_parse.py::test_dates - assert 1 == 2\n"
+        for surface, result in self.diagnoses(prose_only):
+            with self.subTest(surface=surface, case="prose-only"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["confidence"], "low")
+                self.assertEqual(result["failing_step"], "make lint")
+                self.assertEqual(result["fix_commands"], [])
+        for surface, result in self.diagnoses(prose_then_typecheck):
+            with self.subTest(surface=surface, case="prose-then-typecheck"):
+                self.assertEqual(result["failing_step"], "Typecheck / tsc")
+                self.assertTrue(result["patterns"])
+        for surface, result in self.diagnoses(midline_then_checkout):
+            with self.subTest(surface=surface, case="midline-then-checkout"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
+                self.assertTrue(result["patterns"])
+        for log, command in (
+            (prefixed_summary, "pytest -q tests/test_x.py::test_y"),
+            (timestamp_summary, "pytest -q unit/test_parse.py::test_dates"),
+            ("FAILED tests/test_app.py::test_regression - expected 1\n", "pytest -q tests/test_app.py::test_regression"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, log=log):
+                    self.assertEqual(result["failing_step"], "Unit tests / pytest")
+                    self.assertEqual(result["fix_commands"], [command])
+
     def test_generic_permissions_and_other_test_frameworks_stay_unknown(self) -> None:
         for log in (
             "##[group]Run ./gradlew build\n./gradlew: Permission denied\nexit code 126",
