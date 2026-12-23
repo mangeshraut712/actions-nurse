@@ -332,22 +332,28 @@ def mask_pytest_xfailures(log: str) -> str:
     return "".join(chars)
 
 
-# GitHub ends a failed `run` step with this annotation, then still starts later
-# `if: always()` steps and post-job cleanup. Those later groups are not the failure.
+# GitHub ends a failed `run` step with an ##[error] annotation, then still starts
+# later `if: always()` steps and post-job cleanup. Those later groups are not the
+# failure. Post-job cleanup itself is not a failure: cache-save and similar
+# actions can be the first unrecognized error after every normal step succeeded.
+# continue-on-error steps can also emit an exit annotation and let the job
+# continue, so the last failure marker is the one that ended the job.
 _STEP_FAILURE_BOUNDARY = re.compile(
-    r"^(?:##\[error\])?(?:Process completed with exit code [1-9]\d*\.?|Post job cleanup\.?)\s*$",
+    r"^(?:##\[error\].*|(?:Error: )?Process completed with exit code [1-9]\d*\.?)\s*$",
     re.IGNORECASE,
 )
 
 
 def _step_search_lines(log: str) -> list[str]:
-    """Keep log lines up to the first failed-step exit or post-job cleanup."""
-    kept: list[str] = []
-    for line in log.splitlines():
+    """Keep log lines up to the last GitHub step-failure annotation."""
+    lines = log.splitlines()
+    last_failure = None
+    for index, line in enumerate(lines):
         if _STEP_FAILURE_BOUNDARY.search(_line_payload(line).strip()):
-            break
-        kept.append(line)
-    return kept
+            last_failure = index
+    if last_failure is None:
+        return lines
+    return lines[:last_failure]
 
 
 def rule_triage(log: str) -> dict:

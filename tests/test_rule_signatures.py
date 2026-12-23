@@ -93,6 +93,49 @@ class RuleSignatureTests(unittest.TestCase):
                 self.assertEqual(result["failing_step"], "Unit tests / pytest")
                 self.assertTrue(result["patterns"])
 
+        cleanup_failure = (
+            "##[group]Run make build\nbuild ok\n##[endgroup]\n"
+            "Post job cleanup.\n"
+            "##[group]Run ./save-cache.sh\ncache save failed\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        prefixed_cleanup_failure = (
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run make build\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:23.0000000Z build ok\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:24.0000000Z Post job cleanup.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z ##[group]Run ./save-cache.sh\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z cache save failed\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:27.0000000Z ##[error]Process completed with exit code 1.\n"
+        )
+        for log in (cleanup_failure, prefixed_cleanup_failure):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case="post-job-cleanup-failure"):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], "./save-cache.sh")
+                    self.assertNotEqual(result["failing_step"], "make build")
+
+        fixture_exit = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "Error: Process completed with exit code 2.\n"
+            "##[group]Run echo cleanup\ncleanup\n"
+        )
+        for surface, result in self.diagnoses(fixture_exit):
+            with self.subTest(surface=surface, case="fixture-error-prefix"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["failing_step"], "make lint")
+
+        continue_on_error = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run make test\nunit tests exploded\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        for surface, result in self.diagnoses(continue_on_error):
+            with self.subTest(surface=surface, case="continue-on-error-then-later-failure"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["failing_step"], "make test")
+                self.assertNotEqual(result["failing_step"], "make lint")
+
     def test_successful_tests_do_not_mask_later_checkout_failure(self) -> None:
         log = (
             "Run pytest -q\n12 passed in 0.2s\n"
