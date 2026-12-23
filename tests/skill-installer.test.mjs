@@ -30,6 +30,9 @@ test('packed skill works without the original checkout or a registry', t => {
     const pytest = triage(['Process completed with exit code 1.',
       '\x1b[31mE   AssertionError: fixture did not match\x1b[0m', ''].join(separator));
     assert.match(pytest, /Evidence: line 2 .*pytest/, JSON.stringify(separator));
+    const rewritten = triage(['Process completed with exit code 1.',
+      'E       assert 1 == 2', ''].join(separator));
+    assert.match(rewritten, /Evidence: line 2 .*pytest/, JSON.stringify(separator));
   }
   assert.equal(existsSync(join(cwd, 'nurse-report.md')), false);
   for (const [input, pattern] of [

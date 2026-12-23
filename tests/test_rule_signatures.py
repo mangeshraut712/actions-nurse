@@ -110,6 +110,106 @@ class RuleSignatureTests(unittest.TestCase):
                 with self.subTest(surface=surface, log=log):
                     self.assertEqual(result["failing_step"], "Unit tests / pytest")
 
+    def test_default_pytest_excerpts_and_error_summaries_are_recognized(self) -> None:
+        # Assertion rewriting omits the word AssertionError on the E-line, which
+        # is the excerpt the offline paste path asks for.
+        recognized = (
+            "    assert 1 == 2\nE       assert 1 == 2\n\ntest_sample.py:2: AssertionError\n",
+            "    with pytest.raises(ValueError):\nE       Failed: DID NOT RAISE ValueError\n",
+            "    raise RuntimeError('boom')\nE   RuntimeError: boom\n",
+            "E       fixture 'client' not found\n>       available fixtures: cache\n",
+            "ERROR collecting test_syntax.py\nE   SyntaxError: '(' was never closed\n",
+            "ERROR at setup of test_fixture_missing\nE       fixture 'client' not found\n",
+            "ERROR test_sample.py::test_fixture_missing\n1 error in 0.01s\n",
+            "ERROR tests/test_api.py::test_case[a,b]\n",
+            "ERROR tests/test_api.py::test_case[1/2]\n",
+            "ERROR tests/test_api.py::test_fn(x)\n",
+            "ERROR test_syntax.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n",
+            "2026-11-10T10:00:00.1234567Z E       assert 1 == 2\n",
+            "build\tRun tests\t2026-11-10T10:00:00Z E       assert 10.0 == 12.5\n",
+            "\x1b[31mE       assert 1 == 2\x1b[0m\n",
+            "E       assert 1 == 2\r\ntest_sample.py:2: AssertionError\r\n",
+        )
+        for log in recognized:
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, log=log):
+                    self.assertEqual(result["failing_step"], "Unit tests / pytest")
+                    self.assertEqual(result["confidence"], "high")
+                    self.assertTrue(result["patterns"])
+                    self.assertEqual(result["suggested_fix"], "Inspect the first exception in the failed test traceback.")
+
+        unknown = (
+            "Run python -m unittest\nAssertionError: 1 != 2\n",
+            "Run mocha\nAssertionError: expected 1 to equal 2\n",
+            "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal\n",
+            "The log said E assert something happened\n",
+            "E   not a pytest failure\n",
+            "ERROR app.py failed to compile\n",
+            "ERROR: file or directory not found: missing_mod.py\n",
+            "ERROR: pip's dependency resolver does not currently take into account\n",
+        )
+        for log in unknown:
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, log=log):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["confidence"], "low")
+
+        later_typecheck = "E   not a pytest failure\nerror TS2322: incompatible types\n"
+        for surface, result in self.diagnoses(later_typecheck):
+            with self.subTest(surface=surface, case="generic-e-line"):
+                self.assertEqual(result["failing_step"], "Typecheck / tsc")
+
+    def test_pytest_xfailure_tracebacks_are_not_failure_evidence(self) -> None:
+        xfail_log = (
+            "x.                                                                       [100%]\n"
+            "================================== XFAILURES ===================================\n"
+            "____________________________ test_expected_failure _____________________________\n"
+            "\n"
+            "    @pytest.mark.xfail\n"
+            "    def test_expected_failure():\n"
+            ">       assert 1 == 2\n"
+            "E       assert 1 == 2\n"
+            "\n"
+            "test_xfail.py:5: AssertionError\n"
+            "=========================== short test summary info ============================\n"
+            "XFAIL test_xfail.py::test_expected_failure\n"
+            "1 passed, 1 xfailed in 0.01s\n"
+        )
+        later_checkout = (
+            xfail_log
+            + "Run git fetch origin\nfatal: Authentication failed for repository\n"
+        )
+        later_real_failure = (
+            xfail_log
+            + "=================================== FAILURES ===================================\n"
+            "E       assert 3 == 4\n"
+            "FAILED tests/test_real.py::test_real - assert 3 == 4\n"
+        )
+        prefixed = (
+            "build\tRun tests\t2026-11-10T10:00:00Z ================================== XFAILURES ===================================\n"
+            "build\tRun tests\t2026-11-10T10:00:01Z E       assert 1 == 2\n"
+            "build\tRun tests\t2026-11-10T10:00:02Z =========================== short test summary info ============================\n"
+            "build\tRun deploy\t2026-11-10T10:00:03Z fatal: Authentication failed for repository\n"
+        )
+        for surface, result in self.diagnoses(xfail_log):
+            with self.subTest(surface=surface, case="xfail-only"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["confidence"], "low")
+        for surface, result in self.diagnoses(later_checkout):
+            with self.subTest(surface=surface, case="later-checkout"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
+        for surface, result in self.diagnoses(prefixed):
+            with self.subTest(surface=surface, case="prefixed-xfail"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
+        for surface, result in self.diagnoses(later_real_failure):
+            with self.subTest(surface=surface, case="later-real-pytest"):
+                self.assertEqual(result["failing_step"], "Unit tests / pytest")
+                self.assertEqual(result["fix_commands"], ["pytest -q tests/test_real.py::test_real"])
+        noisy = ("=" * 20000) + "\nE       assert 1 == 2\n"
+        for surface, result in self.diagnoses(noisy):
+            with self.subTest(surface=surface, case="equals-noise"):
+                self.assertEqual(result["failing_step"], "Unit tests / pytest")
+
     def test_colored_pytest_evidence_is_recognized_without_accepting_colored_node_assertions(self) -> None:
         for log in (
             "\x1b[1m\x1b[31mE       AssertionError: assert 1 == 2\x1b[0m",

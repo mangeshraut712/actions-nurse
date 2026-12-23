@@ -215,7 +215,11 @@ RULES: list[tuple[str, dict[str, str]]] = [
         },
     ),
     (
-        r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?E[ \t]+AssertionError|FAILED tests/|FAILED [\w./-]+\.py::",
+        # Default pytest uses assertion rewriting (`E       assert ...`) and
+        # reports fixture/collection problems as ERROR lines, not AssertionError.
+        # Keep E-lines pytest-shaped so a generic "E ..." log line cannot hide a
+        # later TypeScript or checkout signature.
+        r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?(?:E[ \t]+(?:assert\b|Failed:|fixture '[^'\n]+' not found|\+|[A-Za-z_][\w.]*(?:Error|Exception|Exit|Warning|Failure|Interrupt)\b)|ERROR collecting \S+|ERROR at (?:setup|teardown) of \S+|ERROR [\w./-]+\.py(?:::\S+)?(?: - .*)?$)|FAILED tests/|FAILED [\w./-]+\.py::|Interrupted: \d+ errors? during collection",
         {
             "failing_step": "Unit tests / pytest",
             "root_cause": "The test failed. Check the exception before inferring why.",
@@ -317,6 +321,56 @@ def normalize_log_text(log: str) -> str:
     return log.replace("\r\n", "\n").replace("\r", "\n")
 
 
+# pytest --xfail-tb prints expected-failure tracebacks under XFAILURES even when
+# the test run itself succeeded. Those E-lines are not CI failure evidence.
+_LOG_TIMESTAMP_PREFIX = re.compile(r"^\S+Z ")
+
+
+def _line_payload(line: str) -> str:
+    """Drop GitHub job/step and timestamp prefixes from one log line."""
+    parts = line.split("\t", 2)
+    payload = parts[2] if len(parts) == 3 else line
+    return _LOG_TIMESTAMP_PREFIX.sub("", payload, count=1)
+
+
+def _pytest_banner_title(payload: str) -> str | None:
+    """Return the banner title when a line is a pytest ==== section header."""
+    text = payload.strip()
+    if len(text) < 8 or text[0] != "=" or text[-1] != "=":
+        return None
+    left = len(text) - len(text.lstrip("="))
+    right = len(text) - len(text.rstrip("="))
+    if left < 3 or right < 3:
+        return None
+    return text[left : len(text) - right].strip()
+
+
+def mask_pytest_xfailures(log: str) -> str:
+    """Blank XFAILURES sections without changing offsets or line numbers."""
+    chars = list(log)
+    offset = 0
+    masking = False
+    for line in log.splitlines(keepends=True):
+        payload = _line_payload(line.rstrip("\n"))
+        title = _pytest_banner_title(payload)
+        if masking:
+            if title is not None:
+                masking = False
+            else:
+                for index in range(offset, offset + len(line)):
+                    if chars[index] != "\n":
+                        chars[index] = " "
+                offset += len(line)
+                continue
+        if title is not None and title.casefold() == "xfailures":
+            masking = True
+            for index in range(offset, offset + len(line)):
+                if chars[index] != "\n":
+                    chars[index] = " "
+        offset += len(line)
+    return "".join(chars)
+
+
 def clean_text(value: Any, limit: int) -> str:
     # Redact before truncation so a clipped token cannot leave a usable prefix.
     cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(value or ""))
@@ -377,13 +431,14 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
 def rule_triage(log: str) -> TriageResult:
     # Style codes are presentation, not part of pytest's failure signatures.
     log = normalize_log_text(re.sub(r"\x1b\[[0-9;]*m", "", log))
+    searchable = mask_pytest_xfailures(log)
     # Prefer the first diagnostic line. On the same line, prefer the
     # specific rule (e.g. TS2305) over its general compiler fallback.
     first = None
     for pattern, payload in RULES:
-        match = re.search(pattern, log, re.I)
+        match = re.search(pattern, searchable, re.I)
         if match:
-            line = log.rfind("\n", 0, match.start()) + 1
+            line = searchable.rfind("\n", 0, match.start()) + 1
             if first is None or line < first[0]:
                 first = (line, pattern, payload)
     if first is not None:
