@@ -5,7 +5,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-from nurse import _is_step_failure_marker, rule_triage
+from nurse import _is_error_annotation, _is_step_failure_marker, rule_triage
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI_SPEC = importlib.util.spec_from_file_location("nurse_rule_cli", ROOT / "action" / "nurse_cli.py")
@@ -146,11 +146,70 @@ class RuleSignatureTests(unittest.TestCase):
                 self.assertEqual(result["patterns"], [])
                 self.assertEqual(result["failing_step"], "make lint")
                 self.assertNotEqual(result["failing_step"], "echo cleanup")
+        later_annotation = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run echo cleanup\n"
+            "##[error]cleanup note from ::error\n"
+        )
+        prefixed_later_annotation = (
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run make lint\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:23.0000000Z lint: 3 problems\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:24.0000000Z ##[error]Process completed with exit code 2.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z ##[group]Run echo cleanup\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z ##[error]cleanup note from ::error\n"
+        )
+        later_post_annotation = (
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "Post job cleanup.\n"
+            "##[group]Run actions/checkout@v4\n"
+            "##[error]The process '/usr/bin/git' failed with exit code 128\n"
+        )
+        matcher_then_exit = (
+            "##[group]Run make lint\n"
+            "##[error]src/app.c:12: undefined reference\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run echo cleanup\n"
+            "##[error]cleanup note from ::error\n"
+        )
+        for log, case in (
+            (later_annotation, "later-always-annotation"),
+            (prefixed_later_annotation, "prefixed-later-always-annotation"),
+            (later_post_annotation, "later-post-annotation"),
+            (matcher_then_exit, "problem-matcher-then-later-annotation"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], "make lint")
+                    self.assertNotEqual(result["failing_step"], "echo cleanup")
+                    self.assertNotEqual(result["failing_step"], "actions/checkout@v4")
+
+        continue_then_annotation = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run make test\nunit tests exploded\n"
+            "##[error]Process completed with exit code 1.\n"
+            "##[group]Run echo cleanup\n"
+            "##[error]cleanup note from ::error\n"
+        )
+        for surface, result in self.diagnoses(continue_then_annotation):
+            with self.subTest(surface=surface, case="continue-on-error-then-later-annotation"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["failing_step"], "make test")
+                self.assertNotEqual(result["failing_step"], "make lint")
+                self.assertNotEqual(result["failing_step"], "echo cleanup")
+
         padded = "##[error]" + (" " * 20000)
-        self.assertTrue(CLI._is_step_failure_marker(padded))
-        self.assertTrue(_is_step_failure_marker(padded))
+        self.assertFalse(CLI._is_step_failure_marker(padded))
+        self.assertFalse(_is_step_failure_marker(padded))
+        self.assertTrue(CLI._is_error_annotation(padded))
+        self.assertTrue(_is_error_annotation(padded))
+        self.assertFalse(_is_step_failure_marker("##[error]cleanup note from ::error"))
         self.assertFalse(_is_step_failure_marker("Process completed with exit code 0."))
         self.assertTrue(_is_step_failure_marker("Error: Process completed with exit code 2."))
+        self.assertTrue(_is_step_failure_marker("##[error]Process completed with exit code 2."))
 
     def test_successful_tests_do_not_mask_later_checkout_failure(self) -> None:
         log = (

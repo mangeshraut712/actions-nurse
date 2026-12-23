@@ -484,20 +484,26 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
     return {**payload, "fix_commands": [f"pytest -q {shlex.quote(match.group(1))}"]}
 
 
-# GitHub ends a failed `run` step with an ##[error] annotation, then still starts
-# later `if: always()` steps and post-job cleanup. Those later groups are not the
-# failure. Post-job cleanup itself is not a failure: cache-save and similar
-# actions can be the first unrecognized error after every normal step succeeded.
-# continue-on-error steps can also emit an exit annotation and let the job
-# continue, so the last failure marker is the one that ended the job.
-def _is_step_failure_marker(payload: str) -> bool:
-    """Return True for a GitHub step-failure annotation without regex backtracking."""
-    text = payload.strip()
-    folded = text.casefold()
+# GitHub ends a failed step with a nonzero "Process completed with exit code"
+# annotation, then still starts later `if: always()` steps and post-job cleanup.
+# Those later groups are not the failure. `##[error]` is also used for `::error`,
+# `core.error`, and problem-matcher annotations, which do not fail the step, so
+# those lines are only a fallback when the log has no exit-code marker.
+# continue-on-error steps can emit an exit annotation and let the job continue,
+# so the last exit-code marker is the one that ended the job.
+def _normalized_failure_payload(payload: str) -> str:
+    """Strip GitHub annotation prefixes from one log payload."""
+    folded = payload.strip().casefold()
     if folded.startswith("##[error]"):
-        return True
+        folded = folded[9:].lstrip()
     if folded.startswith("error: "):
         folded = folded[7:]
+    return folded
+
+
+def _is_step_failure_marker(payload: str) -> bool:
+    """Return True for a nonzero GitHub step-exit annotation without regex backtracking."""
+    folded = _normalized_failure_payload(payload)
     prefix = "process completed with exit code "
     if not folded.startswith(prefix):
         return False
@@ -507,13 +513,23 @@ def _is_step_failure_marker(payload: str) -> bool:
     return bool(code) and code[0] in "123456789" and code.isdigit()
 
 
+def _is_error_annotation(payload: str) -> bool:
+    """Return True for a GitHub ##[error] annotation without regex backtracking."""
+    return payload.strip().casefold().startswith("##[error]")
+
+
 def _step_search_lines(log: str) -> list[str]:
     """Keep log lines up to the last GitHub step-failure annotation."""
     lines = log.splitlines()
-    last_failure = None
+    last_exit = None
+    last_annotation = None
     for index, line in enumerate(lines):
-        if _is_step_failure_marker(_line_payload(line)):
-            last_failure = index
+        payload = _line_payload(line)
+        if _is_step_failure_marker(payload):
+            last_exit = index
+        elif _is_error_annotation(payload):
+            last_annotation = index
+    last_failure = last_exit if last_exit is not None else last_annotation
     if last_failure is None:
         return lines
     return lines[:last_failure]
