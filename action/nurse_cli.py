@@ -371,12 +371,18 @@ def _is_error_annotation(payload: str) -> bool:
     return payload.strip().casefold().startswith("##[error]")
 
 
-def _run_command(payload: str) -> str | None:
-    """Return the command from a GitHub Run group line, if present."""
+def _run_command(payload: str, *, allow_bare_run: bool = True) -> str | None:
+    """Return the command from a GitHub step banner, if present.
+
+    Post-job actions do not print a Run banner, so a later line that merely
+    starts with `Run ` is treated as step output rather than a new step.
+    """
     marker = "##[group]Run "
     position = payload.find(marker)
     if position != -1:
         return payload[position + len(marker):].strip()
+    if not allow_bare_run:
+        return None
     text = payload.strip()
     if text.startswith("Run "):
         return text[4:].strip()
@@ -444,29 +450,34 @@ def _action_error_is_failure(payload: str, saw_hard_failure: bool, in_post_clean
     return _is_process_failure_annotation(payload)
 
 
-def _step_search_lines(log: str) -> list[str]:
-    """Keep log lines up to the last GitHub step-failure annotation."""
-    lines = log.splitlines()
+def _unknown_failing_step(log: str) -> str:
+    """Return the step that was running when the last genuine failure was recorded."""
     last_failure = None
     last_annotation = None
+    failure_step = "Unknown step"
+    annotation_step = "Unknown step"
+    current_step = "Unknown step"
     current_is_action = False
     in_post_cleanup = False
     current_job = None
-    for index, line in enumerate(lines):
+    for index, line in enumerate(log.splitlines()):
         job = _gh_job_name(line)
         if job is not None:
             if current_job is not None and job != current_job:
                 current_is_action = False
                 in_post_cleanup = False
+                current_step = _gh_step_name(line) or "Unknown step"
             current_job = job
         payload = _line_payload(line)
         if _is_job_setup_marker(payload):
             current_is_action = False
             in_post_cleanup = False
+            current_step = _gh_step_name(line) or "Set up job"
             continue
-        command = _run_command(payload)
+        command = _run_command(payload, allow_bare_run=not in_post_cleanup)
         if command is not None:
             current_is_action = _is_action_run_target(command)
+            current_step = command or current_step
             continue
         if _is_script_shell_header(payload):
             current_is_action = False
@@ -474,46 +485,27 @@ def _step_search_lines(log: str) -> list[str]:
         if _is_post_cleanup_marker(payload):
             in_post_cleanup = True
             current_is_action = True
+            current_step = _gh_step_name(line) or "Post job cleanup"
             continue
         if _is_step_failure_marker(payload):
             last_failure = index
+            failure_step = current_step
             continue
         if _is_error_annotation(payload):
             last_annotation = index
+            annotation_step = current_step
             if current_is_action and _action_error_is_failure(
                 payload, last_failure is not None, in_post_cleanup
             ):
                 last_failure = index
-    if last_failure is None:
-        last_failure = last_annotation
-    if last_failure is None:
-        return lines
-    return lines[:last_failure]
-
-
-def _unknown_failing_step(step_lines: list[str]) -> str:
-    """Name the last started step, including a post action that printed no Run group."""
-    last_cleanup = None
-    for index, line in enumerate(step_lines):
-        if _is_post_cleanup_marker(_line_payload(line)):
-            last_cleanup = index
-    if last_cleanup is not None:
-        later_run = False
-        for line in step_lines[last_cleanup + 1:]:
-            if _run_command(_line_payload(line)) is not None:
-                later_run = True
-                break
-        if not later_run:
-            for line in reversed(step_lines[last_cleanup:]):
-                name = _gh_step_name(line)
-                if name:
-                    return redact_secrets(name).strip() or "Post job cleanup"
-            return "Post job cleanup"
-    step_log = "\n".join(step_lines)
-    runs = re.findall(r"##\[group\]Run (.+)$", step_log, re.M) or re.findall(r"^Run (.+)$", step_log, re.M)
-    if runs:
-        return redact_secrets(runs[-1]).strip() or "Unknown step"
-    return "Unknown step"
+                failure_step = current_step
+    if last_failure is None and last_annotation is not None:
+        step = annotation_step
+    elif last_failure is None:
+        step = current_step
+    else:
+        step = failure_step
+    return redact_secrets(step).strip() or "Unknown step"
 
 
 def rule_triage(log: str) -> dict:
@@ -535,7 +527,7 @@ def rule_triage(log: str) -> dict:
     # cleanup step and not the first step (usually checkout).
     # `gh run view --log-failed` prefixes each line with "job<TAB>step<TAB>timestamp ",
     # so the group marker is not at the start of the line there.
-    step = _unknown_failing_step(_step_search_lines(log))
+    step = _unknown_failing_step(log)
     return {
         "summary": "CI failed; no known pattern matched — inspect the last started step.",
         "failing_step": step,

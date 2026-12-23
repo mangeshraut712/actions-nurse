@@ -298,6 +298,37 @@ class RuleSignatureTests(unittest.TestCase):
                 self.assertEqual(result["failing_step"], "make lint")
                 self.assertNotEqual(result["failing_step"], "actions/upload-artifact@v4")
 
+        later_job_setup_failure = (
+            "##[group]Run make build\nbuild ok\n"
+            "Post job cleanup.\ncleanup ok\n"
+            "Set up job\n"
+            "##[error]The runner has received a shutdown signal.\n"
+        )
+        prefixed_later_job_setup_failure = (
+            "build\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run make build\n"
+            "build\tUNKNOWN STEP\t2026-12-16T20:27:23.0000000Z build ok\n"
+            "build\tUNKNOWN STEP\t2026-12-16T20:27:24.0000000Z Post job cleanup.\n"
+            "build\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z cleanup ok\n"
+            "test\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z Set up job\n"
+            "test\tUNKNOWN STEP\t2026-12-16T20:27:27.0000000Z ##[error]The runner has received a shutdown signal.\n"
+        )
+        post_output_run_line = (
+            "##[group]Run make build\nbuild ok\n"
+            "Post job cleanup.\n"
+            "Run echo leftover from post action output\n"
+            "##[error]Failed to save cache\n"
+        )
+        for log, expected, rejected, case in (
+            (later_job_setup_failure, "Set up job", "Post job cleanup", "later-job-setup-failure"),
+            (prefixed_later_job_setup_failure, "Set up job", "Post job cleanup", "prefixed-later-job-setup-failure"),
+            (post_output_run_line, "Post job cleanup", "make build", "post-output-run-line"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], expected)
+                    self.assertNotEqual(result["failing_step"], rejected)
+
         continue_then_annotation = (
             "##[group]Run make lint\nlint: 3 problems\n"
             "##[error]Process completed with exit code 2.\n"
