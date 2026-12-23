@@ -485,6 +485,7 @@ def _unknown_failing_step(log: str) -> str:
             if current_job is not None and job != current_job:
                 current_is_action = False
                 in_post_cleanup = False
+                current_gh_step = None
                 current_step = _gh_step_name(line) or "Unknown step"
             current_job = job
         gh_step = _gh_step_name(line)
