@@ -5,7 +5,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-from nurse import rule_triage
+from nurse import _is_error_annotation, _is_step_failure_marker, rule_triage
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI_SPEC = importlib.util.spec_from_file_location("nurse_rule_cli", ROOT / "action" / "nurse_cli.py")
@@ -51,6 +51,412 @@ class RuleSignatureTests(unittest.TestCase):
                     self.assertEqual(result["failing_step"], "make lint")
                     self.assertIn("last started step", result["summary"])
                     self.assertNotIn("first error block", result["summary"])
+
+    def test_unknown_failure_ignores_later_cleanup_and_always_steps(self) -> None:
+        # GitHub still starts `if: always()` and post-job steps after a failed
+        # command. Those later groups are not the step that failed.
+        logs = (
+            "##[group]Run actions/checkout@v4\n##[endgroup]\n"
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run echo cleanup\ncleanup\n",
+            "Run actions/checkout@v4\nRun make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "Run echo cleanup\n",
+            "2026-12-16T20:27:22Z ##[group]Run make lint\n"
+            "2026-12-16T20:27:23Z lint failed\n"
+            "2026-12-16T20:27:24Z ##[error]Process completed with exit code 2.\n"
+            "2026-12-16T20:27:25Z ##[group]Run actions/upload-artifact@v4\n",
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run docker compose up\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:29.8318109Z failed to solve: unavailable\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:29.9425863Z ##[error]Process completed with exit code 1.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:29.9519622Z Post job cleanup.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:30.0195417Z ##[group]Run actions/checkout@v4\n",
+        )
+        expected = ("make lint", "make lint", "make lint", "docker compose up")
+        for log, step in zip(logs, expected):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, step=step):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], step)
+                    self.assertNotEqual(result["failing_step"], "echo cleanup")
+                    self.assertNotEqual(result["failing_step"], "actions/checkout@v4")
+                    self.assertNotEqual(result["failing_step"], "actions/upload-artifact@v4")
+
+        recognized = (
+            "##[group]Run pytest -q\nE       assert 1 == 2\n"
+            "##[error]Process completed with exit code 1.\n"
+            "##[group]Run echo cleanup\n"
+        )
+        for surface, result in self.diagnoses(recognized):
+            with self.subTest(surface=surface, case="recognized-before-cleanup"):
+                self.assertEqual(result["failing_step"], "Unit tests / pytest")
+                self.assertTrue(result["patterns"])
+
+        cleanup_failure = (
+            "##[group]Run make build\nbuild ok\n##[endgroup]\n"
+            "Post job cleanup.\n"
+            "##[group]Run ./save-cache.sh\ncache save failed\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        prefixed_cleanup_failure = (
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run make build\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:23.0000000Z build ok\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:24.0000000Z Post job cleanup.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z ##[group]Run ./save-cache.sh\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z cache save failed\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:27.0000000Z ##[error]Process completed with exit code 1.\n"
+        )
+        for log in (cleanup_failure, prefixed_cleanup_failure):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case="post-job-cleanup-failure"):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], "./save-cache.sh")
+                    self.assertNotEqual(result["failing_step"], "make build")
+
+        fixture_exit = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "Error: Process completed with exit code 2.\n"
+            "##[group]Run echo cleanup\ncleanup\n"
+        )
+        for surface, result in self.diagnoses(fixture_exit):
+            with self.subTest(surface=surface, case="fixture-error-prefix"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["failing_step"], "make lint")
+
+        continue_on_error = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run make test\nunit tests exploded\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        for surface, result in self.diagnoses(continue_on_error):
+            with self.subTest(surface=surface, case="continue-on-error-then-later-failure"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["failing_step"], "make test")
+                self.assertNotEqual(result["failing_step"], "make lint")
+
+        padded_error = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]" + (" " * 20000) + "\n"
+            "##[group]Run echo cleanup\ncleanup\n"
+        )
+        for surface, result in self.diagnoses(padded_error):
+            with self.subTest(surface=surface, case="error-marker-with-many-spaces"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["failing_step"], "make lint")
+                self.assertNotEqual(result["failing_step"], "echo cleanup")
+        later_annotation = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run echo cleanup\n"
+            "##[error]cleanup note from ::error\n"
+        )
+        prefixed_later_annotation = (
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run make lint\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:23.0000000Z lint: 3 problems\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:24.0000000Z ##[error]Process completed with exit code 2.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z ##[group]Run echo cleanup\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z ##[error]cleanup note from ::error\n"
+        )
+        later_successful_post = (
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "Post job cleanup.\n"
+            "##[group]Run actions/checkout@v4\n"
+            "git cleanup succeeded\n"
+        )
+        matcher_then_exit = (
+            "##[group]Run make lint\n"
+            "##[error]src/app.c:12: undefined reference\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run echo cleanup\n"
+            "##[error]cleanup note from ::error\n"
+        )
+        for log, case in (
+            (later_annotation, "later-always-annotation"),
+            (prefixed_later_annotation, "prefixed-later-always-annotation"),
+            (later_successful_post, "later-successful-post-checkout"),
+            (matcher_then_exit, "problem-matcher-then-later-annotation"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], "make lint")
+                    self.assertNotEqual(result["failing_step"], "echo cleanup")
+                    self.assertNotEqual(result["failing_step"], "actions/checkout@v4")
+
+        later_action_failure = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run actions/checkout@v4\n"
+            "##[error]The process '/usr/bin/git' failed with exit code 128\n"
+            "##[group]Run echo cleanup\n"
+        )
+        prefixed_later_action_failure = (
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run make lint\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:23.0000000Z lint: 3 problems\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:24.0000000Z ##[error]Process completed with exit code 2.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z ##[group]Run actions/checkout@v4\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z ##[error]The process '/usr/bin/git' failed with exit code 128\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:27.0000000Z ##[group]Run echo cleanup\n"
+        )
+        later_post_action_failure = (
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "Post job cleanup.\n"
+            "##[group]Run actions/checkout@v4\n"
+            "##[error]The process '/usr/bin/git' failed with exit code 128\n"
+        )
+        indented_shell_in_action_env = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run actions/checkout@v4\n"
+            "env:\n"
+            "  shell: bash\n"
+            "##[error]The process '/usr/bin/git' failed with exit code 128\n"
+            "##[group]Run echo cleanup\n"
+        )
+        for log, case in (
+            (later_action_failure, "continue-on-error-then-action-failure"),
+            (prefixed_later_action_failure, "prefixed-continue-on-error-then-action-failure"),
+            (later_post_action_failure, "later-post-action-failure"),
+            (indented_shell_in_action_env, "indented-shell-in-action-env"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], "actions/checkout@v4")
+                    self.assertNotEqual(result["failing_step"], "make lint")
+                    self.assertNotEqual(result["failing_step"], "echo cleanup")
+
+        successful_always_action_annotation = (
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run actions/upload-artifact@v4\n"
+            "##[error]core.error annotation from a successful always action\n"
+        )
+        prefixed_successful_always_action_annotation = (
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run make lint\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:23.0000000Z lint failed\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:24.0000000Z ##[error]Process completed with exit code 2.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z ##[group]Run actions/upload-artifact@v4\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z ##[error]core.error annotation from a successful always action\n"
+        )
+        for log, case in (
+            (successful_always_action_annotation, "successful-always-action-annotation"),
+            (prefixed_successful_always_action_annotation, "prefixed-successful-always-action-annotation"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], "make lint")
+                    self.assertNotEqual(result["failing_step"], "actions/upload-artifact@v4")
+
+        post_action_after_shell = (
+            "##[group]Run make build\nbuild ok\n"
+            "Post job cleanup.\n"
+            "##[error]Failed to save cache\n"
+        )
+        post_action_after_action = (
+            "##[group]Run actions/checkout@v4\ncheckout ok\n"
+            "Post job cleanup.\n"
+            "##[error]The process '/usr/bin/git' failed with exit code 128\n"
+        )
+        prefixed_post_action_failure = (
+            "verify\tRun make build\t2026-12-16T20:27:22.4013740Z ##[group]Run make build\n"
+            "verify\tRun make build\t2026-12-16T20:27:23.0000000Z build ok\n"
+            "verify\tPost Run actions/cache@v4\t2026-12-16T20:27:24.0000000Z Post job cleanup.\n"
+            "verify\tPost Run actions/cache@v4\t2026-12-16T20:27:25.0000000Z ##[error]Failed to save cache\n"
+        )
+        for log, expected, rejected, case in (
+            (post_action_after_shell, "Post job cleanup", "make build", "post-action-after-shell"),
+            (post_action_after_action, "Post job cleanup", "actions/checkout@v4", "post-action-after-action"),
+            (prefixed_post_action_failure, "Post Run actions/cache@v4", "make build", "prefixed-post-action-failure"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], expected)
+                    self.assertNotEqual(result["failing_step"], rejected)
+
+        multi_job_cleanup_leak = (
+            "build\tRun make lint\t2026-12-16T20:27:22.4013740Z ##[group]Run make lint\n"
+            "build\tRun make lint\t2026-12-16T20:27:23.0000000Z lint failed\n"
+            "build\tRun make lint\t2026-12-16T20:27:24.0000000Z ##[error]Process completed with exit code 2.\n"
+            "build\tPost Run actions/checkout@v4\t2026-12-16T20:27:25.0000000Z Post job cleanup.\n"
+            "test\tSet up job\t2026-12-16T20:27:26.0000000Z Set up job\n"
+            "test\tRun make lint\t2026-12-16T20:27:27.0000000Z ##[group]Run make lint\n"
+            "test\tRun make lint\t2026-12-16T20:27:28.0000000Z lint failed\n"
+            "test\tRun make lint\t2026-12-16T20:27:29.0000000Z ##[error]Process completed with exit code 1.\n"
+            "test\tRun actions/upload-artifact@v4\t2026-12-16T20:27:30.0000000Z ##[group]Run actions/upload-artifact@v4\n"
+            "test\tRun actions/upload-artifact@v4\t2026-12-16T20:27:31.0000000Z ##[error]core.error annotation from a successful always action\n"
+        )
+        for surface, result in self.diagnoses(multi_job_cleanup_leak):
+            with self.subTest(surface=surface, case="multi-job-cleanup-state"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["failing_step"], "make lint")
+                self.assertNotEqual(result["failing_step"], "actions/upload-artifact@v4")
+
+        later_job_setup_failure = (
+            "##[group]Run make build\nbuild ok\n"
+            "Post job cleanup.\ncleanup ok\n"
+            "Set up job\n"
+            "##[error]The runner has received a shutdown signal.\n"
+        )
+        prefixed_later_job_setup_failure = (
+            "build\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run make build\n"
+            "build\tUNKNOWN STEP\t2026-12-16T20:27:23.0000000Z build ok\n"
+            "build\tUNKNOWN STEP\t2026-12-16T20:27:24.0000000Z Post job cleanup.\n"
+            "build\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z cleanup ok\n"
+            "test\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z Set up job\n"
+            "test\tUNKNOWN STEP\t2026-12-16T20:27:27.0000000Z ##[error]The runner has received a shutdown signal.\n"
+        )
+        post_output_run_line = (
+            "##[group]Run make build\nbuild ok\n"
+            "Post job cleanup.\n"
+            "Run echo leftover from post action output\n"
+            "##[error]Failed to save cache\n"
+        )
+        for log, expected, rejected, case in (
+            (later_job_setup_failure, "Set up job", "Post job cleanup", "later-job-setup-failure"),
+            (prefixed_later_job_setup_failure, "Set up job", "Post job cleanup", "prefixed-later-job-setup-failure"),
+            (post_output_run_line, "Post job cleanup", "make build", "post-output-run-line"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], expected)
+                    self.assertNotEqual(result["failing_step"], rejected)
+
+        simplified_later_job = (
+            "Run make build\nbuild ok\n"
+            "Post job cleanup.\ncleanup ok\n"
+            "Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        tabular_output = (
+            "##[group]Run make lint\n"
+            "name\tstatus\tdetail\n"
+            "lint\tfail\tboom\n"
+            "##[error]Process completed with exit code 2.\n"
+        )
+        for log, expected, rejected, case in (
+            (simplified_later_job, "make lint", "Post job cleanup", "simplified-later-bare-run-job"),
+            (tabular_output, "make lint", "fail", "tabular-output-keeps-running-step"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], expected)
+                    self.assertNotEqual(result["failing_step"], rejected)
+
+        post_group_banner_failure = (
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "Post job cleanup.\n"
+            "##[group]Run actions/cache@v4\n"
+            "Run echo leftover from post action output\n"
+            "##[error]Failed to save cache\n"
+        )
+        for surface, result in self.diagnoses(post_group_banner_failure):
+            with self.subTest(surface=surface, case="post-group-banner-keeps-cleanup"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["failing_step"], "actions/cache@v4")
+                self.assertNotEqual(result["failing_step"], "make lint")
+                self.assertNotEqual(result["failing_step"], "echo leftover from post action output")
+
+        complete_job_then_later_failure = (
+            "##[group]Run make build\nbuild ok\n"
+            "Post job cleanup.\ncleanup ok\n"
+            "Cleaning up orphan processes\n"
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 1.\n"
+            "##[group]Run actions/upload-artifact@v4\n"
+            "##[error]core.error annotation from a successful always action\n"
+        )
+        prefixed_complete_job_then_later_failure = (
+            "build\tRun make build\t2026-12-16T20:27:22.4013740Z ##[group]Run make build\n"
+            "build\tRun make build\t2026-12-16T20:27:23.0000000Z build ok\n"
+            "build\tPost Run actions/checkout@v4\t2026-12-16T20:27:24.0000000Z Post job cleanup.\n"
+            "build\tComplete job\t2026-12-16T20:27:25.0000000Z Cleaning up orphan processes\n"
+            "test\tSet up job\t2026-12-16T20:27:26.0000000Z Set up job\n"
+            "test\tRun make lint\t2026-12-16T20:27:27.0000000Z ##[group]Run make lint\n"
+            "test\tRun make lint\t2026-12-16T20:27:28.0000000Z lint failed\n"
+            "test\tRun make lint\t2026-12-16T20:27:29.0000000Z ##[error]Process completed with exit code 1.\n"
+            "test\tRun actions/upload-artifact@v4\t2026-12-16T20:27:30.0000000Z ##[group]Run actions/upload-artifact@v4\n"
+            "test\tRun actions/upload-artifact@v4\t2026-12-16T20:27:31.0000000Z ##[error]core.error annotation from a successful always action\n"
+        )
+        for log, case in (
+            (complete_job_then_later_failure, "complete-job-resets-cleanup"),
+            (prefixed_complete_job_then_later_failure, "prefixed-complete-job-resets-cleanup"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], "make lint")
+                    self.assertNotEqual(result["failing_step"], "actions/upload-artifact@v4")
+                    self.assertNotEqual(result["failing_step"], "Post job cleanup")
+
+        builtin_complete_job_failure = (
+            "build\tRun make lint\t2026-12-16T20:27:22.4013740Z ##[group]Run make lint\n"
+            "build\tRun make lint\t2026-12-16T20:27:23.0000000Z lint failed\n"
+            "build\tRun make lint\t2026-12-16T20:27:24.0000000Z ##[error]cleanup note from ::error\n"
+            "build\tComplete job\t2026-12-16T20:27:25.0000000Z ##[error]Process completed with exit code 1.\n"
+        )
+        workflow_step_named_complete_job = (
+            "build\tComplete job\t2026-12-16T20:27:22.4013740Z ##[group]Run make release\n"
+            "build\tComplete job\t2026-12-16T20:27:23.0000000Z release failed\n"
+            "build\tComplete job\t2026-12-16T20:27:24.0000000Z ##[error]Process completed with exit code 1.\n"
+        )
+        for log, expected, rejected, case in (
+            (builtin_complete_job_failure, "Complete job", "make lint", "builtin-complete-job-failure"),
+            (workflow_step_named_complete_job, "make release", "Unknown step", "workflow-step-named-complete-job"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], expected)
+                    self.assertNotEqual(result["failing_step"], rejected)
+
+        later_job_complete_failure = (
+            "build\tRun make lint\t2026-12-16T20:27:22.4013740Z ##[group]Run make lint\n"
+            "build\tRun make lint\t2026-12-16T20:27:23.0000000Z lint ok\n"
+            "build\tComplete job\t2026-12-16T20:27:24.0000000Z Cleaning up orphan processes\n"
+            "test\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z ##[group]Run make test\n"
+            "test\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z tests ran\n"
+            "test\tComplete job\t2026-12-16T20:27:27.0000000Z ##[error]Process completed with exit code 1.\n"
+        )
+        for surface, result in self.diagnoses(later_job_complete_failure):
+            with self.subTest(surface=surface, case="later-job-complete-job-failure"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["failing_step"], "Complete job")
+                self.assertNotEqual(result["failing_step"], "make test")
+
+        continue_then_annotation = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run make test\nunit tests exploded\n"
+            "##[error]Process completed with exit code 1.\n"
+            "##[group]Run echo cleanup\n"
+            "##[error]cleanup note from ::error\n"
+        )
+        for surface, result in self.diagnoses(continue_then_annotation):
+            with self.subTest(surface=surface, case="continue-on-error-then-later-annotation"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["failing_step"], "make test")
+                self.assertNotEqual(result["failing_step"], "make lint")
+                self.assertNotEqual(result["failing_step"], "echo cleanup")
+
+        padded = "##[error]" + (" " * 20000)
+        self.assertFalse(CLI._is_step_failure_marker(padded))
+        self.assertFalse(_is_step_failure_marker(padded))
+        self.assertTrue(CLI._is_error_annotation(padded))
+        self.assertTrue(_is_error_annotation(padded))
+        self.assertFalse(_is_step_failure_marker("##[error]cleanup note from ::error"))
+        self.assertFalse(_is_step_failure_marker("Process completed with exit code 0."))
+        self.assertTrue(_is_step_failure_marker("Error: Process completed with exit code 2."))
+        self.assertTrue(_is_step_failure_marker("##[error]Process completed with exit code 2."))
 
     def test_successful_tests_do_not_mask_later_checkout_failure(self) -> None:
         log = (

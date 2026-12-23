@@ -334,10 +334,18 @@ def normalize_log_text(log: str) -> str:
 _LOG_TIMESTAMP_PREFIX = re.compile(r"^\S+Z ")
 
 
+def _gh_prefixed_fields(line: str) -> tuple[str, str, str] | None:
+    """Return job, step, and remainder when a line has a `gh` log prefix."""
+    parts = line.split("\t", 2)
+    if len(parts) != 3 or _LOG_TIMESTAMP_PREFIX.match(parts[2]) is None:
+        return None
+    return parts[0], parts[1], parts[2]
+
+
 def _line_payload(line: str) -> str:
     """Drop GitHub job/step and timestamp prefixes from one log line."""
-    parts = line.split("\t", 2)
-    payload = parts[2] if len(parts) == 3 else line
+    fields = _gh_prefixed_fields(line)
+    payload = fields[2] if fields is not None else line
     return _LOG_TIMESTAMP_PREFIX.sub("", payload, count=1)
 
 
@@ -484,6 +492,209 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
     return {**payload, "fix_commands": [f"pytest -q {shlex.quote(match.group(1))}"]}
 
 
+# GitHub ends a failed `run` step with a nonzero "Process completed with exit
+# code" annotation, then still starts later `if: always()` steps and post-job
+# cleanup. JavaScript and Docker actions fail with ##[error] and do not print
+# that exit line. `##[error]` is also used for `::error`, `core.error`, and
+# problem-matcher annotations on steps that still succeed, so a later action
+# annotation overrides an earlier hard failure only when it is a process
+# failure or the action ran during post-job cleanup. Runner `shell:` headers
+# are unindented; indented `shell:` lines in action env dumps are ignored.
+# Post-job actions print `Post job cleanup.` instead of a `Run` group, so that
+# banner starts an action step. Cleanup state is scoped to one job.
+# continue-on-error steps can emit a failure marker and let the job continue,
+# so the last real failure marker is the one that ended the job.
+def _normalized_failure_payload(payload: str) -> str:
+    """Strip GitHub annotation prefixes from one log payload."""
+    folded = payload.strip().casefold()
+    if folded.startswith("##[error]"):
+        folded = folded[9:].lstrip()
+    if folded.startswith("error: "):
+        folded = folded[7:]
+    return folded
+
+
+def _is_step_failure_marker(payload: str) -> bool:
+    """Return True for a nonzero GitHub step-exit annotation without regex backtracking."""
+    folded = _normalized_failure_payload(payload)
+    prefix = "process completed with exit code "
+    if not folded.startswith(prefix):
+        return False
+    code = folded[len(prefix):]
+    if code.endswith("."):
+        code = code[:-1]
+    return bool(code) and code[0] in "123456789" and code.isdigit()
+
+
+def _is_error_annotation(payload: str) -> bool:
+    """Return True for a GitHub ##[error] annotation without regex backtracking."""
+    return payload.strip().casefold().startswith("##[error]")
+
+
+def _run_command(payload: str, *, allow_bare_run: bool = True) -> str | None:
+    """Return the command from a GitHub step banner, if present.
+
+    Post-job actions do not print a Run banner, so a later line that merely
+    starts with `Run ` is treated as step output rather than a new step.
+    """
+    marker = "##[group]Run "
+    position = payload.find(marker)
+    if position != -1:
+        return payload[position + len(marker):].strip()
+    if not allow_bare_run:
+        return None
+    text = payload.strip()
+    if text.startswith("Run "):
+        return text[4:].strip()
+    return None
+
+
+def _is_action_run_target(command: str) -> bool:
+    """Return True when a Run line names an action rather than a shell command."""
+    text = command.strip()
+    if len(text) >= 2 and text[0] in "'\"" and text[-1] == text[0]:
+        text = text[1:-1].strip()
+    if text.casefold().startswith("docker://"):
+        return True
+    if " " in text or "\t" in text:
+        return False
+    slash = text.find("/")
+    at = text.find("@")
+    return slash > 0 and at > slash
+
+
+def _is_script_shell_header(payload: str) -> bool:
+    """Return True for an unindented runner `shell:` header."""
+    return payload.casefold().startswith("shell:")
+
+
+def _is_post_cleanup_marker(payload: str) -> bool:
+    """Return True for the runner's post-job cleanup banner."""
+    return payload.strip().casefold() == "post job cleanup."
+
+
+def _gh_job_name(line: str) -> str | None:
+    """Return the job name from a `gh run view --log-failed` prefix, if present."""
+    fields = _gh_prefixed_fields(line)
+    if fields is None:
+        return None
+    return fields[0]
+
+
+def _gh_step_name(line: str) -> str | None:
+    """Return a usable step name from a `gh run view --log-failed` prefix."""
+    fields = _gh_prefixed_fields(line)
+    if fields is None:
+        return None
+    name = fields[1].strip()
+    if not name or name.casefold() == "unknown step":
+        return None
+    return name
+
+
+def _is_job_setup_marker(payload: str) -> bool:
+    """Return True when a line starts a new GitHub Actions job."""
+    folded = payload.strip().casefold()
+    return folded == "set up job" or folded.startswith("current runner version:")
+
+
+def _is_job_complete_marker(line: str, payload: str) -> bool:
+    """Return True when a line ends a GitHub Actions job."""
+    folded = payload.strip().casefold()
+    if folded in {"complete job", "cleaning up orphan processes"}:
+        return True
+    step = _gh_step_name(line)
+    return step is not None and step.casefold() == "complete job"
+
+
+def _is_process_failure_annotation(payload: str) -> bool:
+    """Return True when an annotation reports a process or command exit failure."""
+    return "failed with exit code" in _normalized_failure_payload(payload)
+
+
+def _action_error_is_failure(payload: str, saw_hard_failure: bool, in_post_cleanup: bool) -> bool:
+    """Return True when an action ##[error] should end unknown-step search."""
+    if not saw_hard_failure or in_post_cleanup:
+        return True
+    return _is_process_failure_annotation(payload)
+
+
+def _unknown_failing_step(log: str) -> str:
+    """Return the step that was running when the last genuine failure was recorded."""
+    last_failure = None
+    last_annotation = None
+    failure_step = "Unknown step"
+    annotation_step = "Unknown step"
+    current_step = "Unknown step"
+    current_is_action = False
+    in_post_cleanup = False
+    current_job = None
+    current_gh_step = None
+    uses_group_banners = "##[group]Run " in log
+    for index, line in enumerate(log.splitlines()):
+        job = _gh_job_name(line)
+        if job is not None:
+            if current_job is not None and job != current_job:
+                current_is_action = False
+                in_post_cleanup = False
+                current_gh_step = None
+                current_step = _gh_step_name(line) or "Unknown step"
+            current_job = job
+        gh_step = _gh_step_name(line)
+        if gh_step is not None and gh_step != current_gh_step:
+            current_gh_step = gh_step
+            if gh_step.casefold() == "complete job":
+                current_step = "Complete job"
+        payload = _line_payload(line)
+        if _is_job_setup_marker(payload):
+            current_is_action = False
+            in_post_cleanup = False
+            current_step = _gh_step_name(line) or "Set up job"
+            continue
+        if _is_job_complete_marker(line, payload):
+            current_is_action = False
+            in_post_cleanup = False
+            if payload.strip().casefold() in {"complete job", "cleaning up orphan processes"}:
+                current_step = _gh_step_name(line) or "Complete job"
+        command = _run_command(
+            payload,
+            allow_bare_run=(not in_post_cleanup) or (not uses_group_banners),
+        )
+        if command is not None:
+            # A post-step group banner stays inside cleanup. A simplified bare
+            # Run banner after cleanup starts the next job's main step.
+            if not in_post_cleanup or "##[group]Run " not in payload:
+                in_post_cleanup = False
+            current_is_action = _is_action_run_target(command)
+            current_step = command or current_step
+            continue
+        if _is_script_shell_header(payload):
+            current_is_action = False
+            continue
+        if _is_post_cleanup_marker(payload):
+            in_post_cleanup = True
+            current_is_action = True
+            current_step = _gh_step_name(line) or "Post job cleanup"
+            continue
+        if _is_step_failure_marker(payload):
+            last_failure = index
+            failure_step = current_step
+            continue
+        if _is_error_annotation(payload):
+            last_annotation = index
+            annotation_step = current_step
+            if current_is_action and _action_error_is_failure(
+                payload, last_failure is not None, in_post_cleanup
+            ):
+                last_failure = index
+                failure_step = current_step
+    if last_failure is None and last_annotation is not None:
+        return annotation_step
+    if last_failure is None:
+        return current_step
+    return failure_step
+
+
 def rule_triage(log: str) -> TriageResult:
     # Style codes are presentation, not part of pytest's failure signatures.
     log = normalize_log_text(re.sub(r"\x1b\[[0-9;]*m", "", log))
@@ -500,15 +711,11 @@ def rule_triage(log: str) -> TriageResult:
     if first is not None:
         _, pattern, payload = first
         return result_from_data(with_failed_test_selector(payload, log), engine="rules", patterns=[pattern])
-    step = "Unknown step"
-    # The failing step is the last one started, not the first (usually checkout).
+    # The failing step is the last one started before the job failed, not a later
+    # cleanup step and not the first step (usually checkout).
     # `gh run view --log-failed` prefixes each line with "job<TAB>step<TAB>timestamp ",
     # so the group marker is not at the start of the line there.
-    runs = [line.partition("##[group]Run ")[2] for line in log.splitlines() if "##[group]Run " in line]
-    if not runs:
-        runs = [line[4:] for line in log.splitlines() if line.startswith("Run ")]
-    if runs:
-        step = runs[-1].strip()
+    step = _unknown_failing_step(log)
     return result_from_data({
         "summary": "CI failed; no known pattern matched — inspect the last started step.",
         "failing_step": step,
