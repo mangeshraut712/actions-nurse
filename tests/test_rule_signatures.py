@@ -369,6 +369,9 @@ class FieldDiagnostics(unittest.TestCase):
             ("npm error Missing: next@16.4.6 from lock file", "npm install", "lockfile"),
             ("Run python -m pytest\nModuleNotFoundError: No module named 'plugin'", "Python import", "import path"),
             ("E   ModuleNotFoundError: No module named 'services'", "Python import", "import path"),
+            ("    from pkg import missing\nImportError: cannot import name 'missing' from 'pkg'\n", "Python import", "import path"),
+            ("ImportError: cannot import name 'missing' from 'pkg' (/usr/lib/python3.12/pkg/__init__.py)", "Python import", "import path"),
+            ("E   ImportError: cannot import name 'x' from partially initialized module 'a' (most likely due to a circular import)", "Python import", "import path"),
             ("Cannot find module '@/app/api/investigate/route' or its corresponding type declarations.", "Typecheck / tsc", "module resolution"),
             ("src/main.ts(2,4): error TS2307: Cannot find module './lib'", "Typecheck / tsc", "module resolution"),
             ("src/app.ts:2:4 - error TS2322: Type 'string' is not assignable to type 'number'.", "Typecheck / tsc", "declared type"),
@@ -387,6 +390,7 @@ class FieldDiagnostics(unittest.TestCase):
 
     def test_no_inference_from_generic_messages(self):
         for log in ("npm error code EUSAGE", "Run actions/deploy-pages@v4", "ModuleNotFoundError handled",
+                    "ImportError handled", "cannot import name missing from pkg",
                     "Process completed with exit code 7.", "TS2322 reference", "AssertionError: expected input"):
             self.assertFalse(CLI.rule_triage(log)["patterns"])
             self.assertFalse(rule_triage(log).patterns)

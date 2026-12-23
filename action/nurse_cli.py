@@ -22,7 +22,7 @@ RULES = [
         "confidence": "high",
         "fix_commands": [],
     }),
-    (r"ModuleNotFoundError: No module named ['\"][^'\"\n]+['\"]", {
+    (r"ModuleNotFoundError: No module named ['\"][^'\"\n]+['\"]|ImportError: cannot import name ['\"][^'\"\n]+['\"] from (?:partially initialized module )?['\"][^'\"\n]+['\"]", {
         "summary": "Python could not import a module.",
         "failing_step": "Python import",
         "root_cause": "The module was unavailable to the interpreter. The reason is unknown.",
