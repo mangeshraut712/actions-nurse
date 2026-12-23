@@ -638,6 +638,16 @@ class RuleSignatureTests(unittest.TestCase):
                 with self.subTest(surface=surface, log=log):
                     self.assertEqual(result["failing_step"], "Unit tests / pytest")
                     self.assertEqual(result["fix_commands"], [command])
+        for log in (
+            "FAILED tests/example.txt::example.txt\n",
+            "FAILED tests/docs.rst::docs.rst\n",
+            "FAILED example.txt::example.txt\n",
+            "FAILED tests/test app.py::test_case - assert 1 == 2\n",
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, log=log):
+                    self.assertEqual(result["failing_step"], "Unit tests / pytest")
+                    self.assertTrue(result["patterns"])
 
     def test_generic_permissions_and_other_test_frameworks_stay_unknown(self) -> None:
         for log in (
