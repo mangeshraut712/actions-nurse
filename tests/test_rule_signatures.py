@@ -351,6 +351,21 @@ class RuleSignatureTests(unittest.TestCase):
                     self.assertEqual(result["failing_step"], expected)
                     self.assertNotEqual(result["failing_step"], rejected)
 
+        post_group_banner_failure = (
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "Post job cleanup.\n"
+            "##[group]Run actions/cache@v4\n"
+            "Run echo leftover from post action output\n"
+            "##[error]Failed to save cache\n"
+        )
+        for surface, result in self.diagnoses(post_group_banner_failure):
+            with self.subTest(surface=surface, case="post-group-banner-keeps-cleanup"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["failing_step"], "actions/cache@v4")
+                self.assertNotEqual(result["failing_step"], "make lint")
+                self.assertNotEqual(result["failing_step"], "echo leftover from post action output")
+
         continue_then_annotation = (
             "##[group]Run make lint\nlint: 3 problems\n"
             "##[error]Process completed with exit code 2.\n"

@@ -497,7 +497,10 @@ def _unknown_failing_step(log: str) -> str:
             allow_bare_run=(not in_post_cleanup) or (not uses_group_banners),
         )
         if command is not None:
-            in_post_cleanup = False
+            # A post-step group banner stays inside cleanup. A simplified bare
+            # Run banner after cleanup starts the next job's main step.
+            if not in_post_cleanup or "##[group]Run " not in payload:
+                in_post_cleanup = False
             current_is_action = _is_action_run_target(command)
             current_step = command or current_step
             continue
