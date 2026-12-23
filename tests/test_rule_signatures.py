@@ -121,6 +121,9 @@ class RuleSignatureTests(unittest.TestCase):
             "ERROR collecting test_syntax.py\nE   SyntaxError: '(' was never closed\n",
             "ERROR at setup of test_fixture_missing\nE       fixture 'client' not found\n",
             "ERROR test_sample.py::test_fixture_missing\n1 error in 0.01s\n",
+            "ERROR tests/test_api.py::test_case[a,b]\n",
+            "ERROR tests/test_api.py::test_case[1/2]\n",
+            "ERROR tests/test_api.py::test_fn(x)\n",
             "ERROR test_syntax.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n",
             "2026-11-10T10:00:00.1234567Z E       assert 1 == 2\n",
             "build\tRun tests\t2026-11-10T10:00:00Z E       assert 10.0 == 12.5\n",
@@ -131,6 +134,7 @@ class RuleSignatureTests(unittest.TestCase):
             for surface, result in self.diagnoses(log):
                 with self.subTest(surface=surface, log=log):
                     self.assertEqual(result["failing_step"], "Unit tests / pytest")
+                    self.assertEqual(result["confidence"], "high")
                     self.assertTrue(result["patterns"])
                     self.assertEqual(result["suggested_fix"], "Inspect the first exception in the failed test traceback.")
 
@@ -139,6 +143,8 @@ class RuleSignatureTests(unittest.TestCase):
             "Run mocha\nAssertionError: expected 1 to equal 2\n",
             "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal\n",
             "The log said E assert something happened\n",
+            "E   not a pytest failure\n",
+            "ERROR app.py failed to compile\n",
             "ERROR: file or directory not found: missing_mod.py\n",
             "ERROR: pip's dependency resolver does not currently take into account\n",
         )
@@ -147,6 +153,11 @@ class RuleSignatureTests(unittest.TestCase):
                 with self.subTest(surface=surface, log=log):
                     self.assertEqual(result["patterns"], [])
                     self.assertEqual(result["confidence"], "low")
+
+        later_typecheck = "E   not a pytest failure\nerror TS2322: incompatible types\n"
+        for surface, result in self.diagnoses(later_typecheck):
+            with self.subTest(surface=surface, case="generic-e-line"):
+                self.assertEqual(result["failing_step"], "Typecheck / tsc")
 
     def test_pytest_xfailure_tracebacks_are_not_failure_evidence(self) -> None:
         xfail_log = (

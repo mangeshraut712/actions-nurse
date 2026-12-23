@@ -217,7 +217,9 @@ RULES: list[tuple[str, dict[str, str]]] = [
     (
         # Default pytest uses assertion rewriting (`E       assert ...`) and
         # reports fixture/collection problems as ERROR lines, not AssertionError.
-        r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?(?:E[ \t]+\S|ERROR collecting \S+|ERROR at (?:setup|teardown) of \S+|ERROR [\w./-]+\.py(?:::[\w.:\[\]-]+)?(?:\s|$))|FAILED tests/|FAILED [\w./-]+\.py::|Interrupted: \d+ errors? during collection",
+        # Keep E-lines pytest-shaped so a generic "E ..." log line cannot hide a
+        # later TypeScript or checkout signature.
+        r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?(?:E[ \t]+(?:assert\b|Failed:|fixture '[^'\n]+' not found|\+|[A-Za-z_][\w.]*(?:Error|Exception|Exit|Warning|Failure|Interrupt)\b)|ERROR collecting \S+|ERROR at (?:setup|teardown) of \S+|ERROR [\w./-]+\.py(?:::\S+)?(?: - .*)?$)|FAILED tests/|FAILED [\w./-]+\.py::|Interrupted: \d+ errors? during collection",
         {
             "failing_step": "Unit tests / pytest",
             "root_cause": "The test failed. Check the exception before inferring why.",
