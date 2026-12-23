@@ -329,6 +329,28 @@ class RuleSignatureTests(unittest.TestCase):
                     self.assertEqual(result["failing_step"], expected)
                     self.assertNotEqual(result["failing_step"], rejected)
 
+        simplified_later_job = (
+            "Run make build\nbuild ok\n"
+            "Post job cleanup.\ncleanup ok\n"
+            "Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        tabular_output = (
+            "##[group]Run make lint\n"
+            "name\tstatus\tdetail\n"
+            "lint\tfail\tboom\n"
+            "##[error]Process completed with exit code 2.\n"
+        )
+        for log, expected, rejected, case in (
+            (simplified_later_job, "make lint", "Post job cleanup", "simplified-later-bare-run-job"),
+            (tabular_output, "make lint", "fail", "tabular-output-keeps-running-step"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], expected)
+                    self.assertNotEqual(result["failing_step"], rejected)
+
         continue_then_annotation = (
             "##[group]Run make lint\nlint: 3 problems\n"
             "##[error]Process completed with exit code 2.\n"

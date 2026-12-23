@@ -239,10 +239,18 @@ def normalize_rule_input(log: str) -> str:
 _LOG_TIMESTAMP_PREFIX = re.compile(r"^\S+Z ")
 
 
+def _gh_prefixed_fields(line: str) -> tuple[str, str, str] | None:
+    """Return job, step, and remainder when a line has a `gh` log prefix."""
+    parts = line.split("\t", 2)
+    if len(parts) != 3 or _LOG_TIMESTAMP_PREFIX.match(parts[2]) is None:
+        return None
+    return parts[0], parts[1], parts[2]
+
+
 def _line_payload(line: str) -> str:
     """Drop GitHub job/step and timestamp prefixes from one log line."""
-    parts = line.split("\t", 2)
-    payload = parts[2] if len(parts) == 3 else line
+    fields = _gh_prefixed_fields(line)
+    payload = fields[2] if fields is not None else line
     return _LOG_TIMESTAMP_PREFIX.sub("", payload, count=1)
 
 
@@ -415,18 +423,18 @@ def _is_post_cleanup_marker(payload: str) -> bool:
 
 def _gh_job_name(line: str) -> str | None:
     """Return the job name from a `gh run view --log-failed` prefix, if present."""
-    parts = line.split("\t", 2)
-    if len(parts) != 3:
+    fields = _gh_prefixed_fields(line)
+    if fields is None:
         return None
-    return parts[0]
+    return fields[0]
 
 
 def _gh_step_name(line: str) -> str | None:
     """Return a usable step name from a `gh run view --log-failed` prefix."""
-    parts = line.split("\t", 2)
-    if len(parts) != 3:
+    fields = _gh_prefixed_fields(line)
+    if fields is None:
         return None
-    name = parts[1].strip()
+    name = fields[1].strip()
     if not name or name.casefold() == "unknown step":
         return None
     return name
@@ -436,6 +444,11 @@ def _is_job_setup_marker(payload: str) -> bool:
     """Return True when a line starts a new GitHub Actions job."""
     folded = payload.strip().casefold()
     return folded == "set up job" or folded.startswith("current runner version:")
+
+
+def _is_job_complete_marker(payload: str) -> bool:
+    """Return True when a line ends a GitHub Actions job."""
+    return payload.strip().casefold() == "complete job"
 
 
 def _is_process_failure_annotation(payload: str) -> bool:
@@ -460,6 +473,7 @@ def _unknown_failing_step(log: str) -> str:
     current_is_action = False
     in_post_cleanup = False
     current_job = None
+    uses_group_banners = "##[group]Run " in log
     for index, line in enumerate(log.splitlines()):
         job = _gh_job_name(line)
         if job is not None:
@@ -474,8 +488,16 @@ def _unknown_failing_step(log: str) -> str:
             in_post_cleanup = False
             current_step = _gh_step_name(line) or "Set up job"
             continue
-        command = _run_command(payload, allow_bare_run=not in_post_cleanup)
+        if _is_job_complete_marker(payload):
+            current_is_action = False
+            in_post_cleanup = False
+            continue
+        command = _run_command(
+            payload,
+            allow_bare_run=(not in_post_cleanup) or (not uses_group_banners),
+        )
         if command is not None:
+            in_post_cleanup = False
             current_is_action = _is_action_run_target(command)
             current_step = command or current_step
             continue
