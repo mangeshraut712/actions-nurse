@@ -124,6 +124,13 @@ class RuleSignatureTests(unittest.TestCase):
             "ERROR tests/test_api.py::test_case[a,b]\n",
             "ERROR tests/test_api.py::test_case[1/2]\n",
             "ERROR tests/test_api.py::test_fn(x)\n",
+            "ERROR tests/test_api.py::test_value[hello world]\n",
+            "ERROR test_sample.py::test_fixture_missing \n",
+            "E       ScopeMismatch: You tried to access the function scoped fixture funcfix with a module scoped request object.\n",
+            "E   ExceptionGroup: boom (1 sub-exception)\n",
+            "E   BaseExceptionGroup: boom\n",
+            "    raise ValueError\nE   ValueError\n",
+            "E       ValueError\n",
             "ERROR test_syntax.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n",
             "2026-11-10T10:00:00.1234567Z E       assert 1 == 2\n",
             "build\tRun tests\t2026-11-10T10:00:00Z E       assert 10.0 == 12.5\n",
@@ -209,6 +216,63 @@ class RuleSignatureTests(unittest.TestCase):
         for surface, result in self.diagnoses(noisy):
             with self.subTest(surface=surface, case="equals-noise"):
                 self.assertEqual(result["failing_step"], "Unit tests / pytest")
+        quiet_xfail = (
+            "================================== XFAILURES ===================================\n"
+            "E       assert 1 == 2\n"
+            "1 xfailed in 0.01s\n"
+            "fatal: Authentication failed for repository\n"
+        )
+        inner_banner = (
+            "================================== XFAILURES ===================================\n"
+            "=== not a pytest section ===\n"
+            "E       assert 1 == 2\n"
+            "1 xfailed in 0.01s\n"
+        )
+        for surface, result in self.diagnoses(quiet_xfail):
+            with self.subTest(surface=surface, case="quiet-xfail-then-checkout"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
+        legacy_quiet_xfail = quiet_xfail.replace("1 xfailed in 0.01s", "1 xfailed in 0.08 seconds")
+        for surface, result in self.diagnoses(legacy_quiet_xfail):
+            with self.subTest(surface=surface, case="legacy-seconds-footer"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
+        for surface, result in self.diagnoses(inner_banner):
+            with self.subTest(surface=surface, case="inner-banner"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["confidence"], "low")
+        captured_stdout = (
+            "================================== XFAILURES ===================================\n"
+            "____________________________ test_xfail_prints_run _____________________________\n"
+            "E       assert 1 == 2\n"
+            "----------------------------- Captured stdout call -----------------------------\n"
+            "Run example\n"
+            "1 passed\n"
+            "1 passed the health check in 2 seconds\n"
+            "##[group]fake\n"
+            "##[error]fake\n"
+            "______________________________ test_xfail_second _______________________________\n"
+            "E       assert 3 == 4\n"
+            "2 xfailed in 0.01s\n"
+        )
+        for surface, result in self.diagnoses(captured_stdout):
+            with self.subTest(surface=surface, case="xfail-captured-stdout"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["confidence"], "low")
+        captured_then_checkout = (
+            captured_stdout
+            + "##[group]Run git fetch origin\nfatal: Authentication failed for repository\n"
+        )
+        for surface, result in self.diagnoses(captured_then_checkout):
+            with self.subTest(surface=surface, case="xfail-captured-then-checkout"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
+        prefixed_step_change = (
+            "build\tRun tests\t2026-11-10T10:00:00Z ================================== XFAILURES ===================================\n"
+            "build\tRun tests\t2026-11-10T10:00:01Z E       assert 1 == 2\n"
+            "build\tRun tests\t2026-11-10T10:00:02Z Run example\n"
+            "build\tCheckout\t2026-11-10T10:00:03Z fatal: Authentication failed for repository\n"
+        )
+        for surface, result in self.diagnoses(prefixed_step_change):
+            with self.subTest(surface=surface, case="prefixed-step-change"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
 
     def test_colored_pytest_evidence_is_recognized_without_accepting_colored_node_assertions(self) -> None:
         for log in (

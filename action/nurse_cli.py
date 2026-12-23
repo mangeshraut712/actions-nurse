@@ -106,7 +106,7 @@ RULES = [
     # reports fixture/collection problems as ERROR lines, not AssertionError.
     # Keep E-lines pytest-shaped so a generic "E ..." log line cannot hide a
     # later TypeScript or checkout signature.
-    (r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?(?:E[ \t]+(?:assert\b|Failed:|fixture '[^'\n]+' not found|\+|[A-Za-z_][\w.]*(?:Error|Exception|Exit|Warning|Failure|Interrupt)\b)|ERROR collecting \S+|ERROR at (?:setup|teardown) of \S+|ERROR [\w./-]+\.py(?:::\S+)?(?: - .*)?$)|FAILED tests/|FAILED [\w./-]+\.py::|Interrupted: \d+ errors? during collection", {
+    (r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?(?:E[ \t]+(?:assert\b|Failed:|fixture '[^'\n]+' not found|\+|[A-Za-z_][\w.]*(?:Error|Exception|Exit|Warning|Failure|Interrupt)\b|[A-Za-z_][\w.]*:)|ERROR collecting \S+|ERROR at (?:setup|teardown) of \S+|ERROR [\w./-]+\.py(?:::[^\n]+?)?(?: - [^\n]*)?\s*$)|FAILED tests/|FAILED [\w./-]+\.py::|Interrupted: \d+ errors? during collection", {
         "summary": "pytest reported a failed test.",
         "failing_step": "Unit tests / pytest",
         "root_cause": "The test failed. Check the exception before inferring why.",
@@ -250,17 +250,64 @@ def _pytest_banner_title(payload: str) -> str | None:
     return text[left : len(text) - right].strip()
 
 
+_PYTEST_SECTION_TITLES = {
+    "failures",
+    "errors",
+    "xfailures",
+    "xpasses",
+    "passes",
+    "warnings summary",
+    "short test summary info",
+}
+_PYTEST_OUTCOME = r"(?:passed|failed|errors?|xfailed|xpassed|skipped|deselected|warnings?)"
+_PYTEST_COUNT = rf"\d+\s+(?:{_PYTEST_OUTCOME}|[A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*)?)"
+_PYTEST_SESSION_RESULT = re.compile(
+    rf"^(?:=+\s*)?(?:{_PYTEST_COUNT}\s*,\s*)*\d+\s+{_PYTEST_OUTCOME}"
+    rf"(?:\s*,\s*{_PYTEST_COUNT})*"
+    rf"\s+in\s+\d+(?:\.\d+)?\s*(?:seconds?|s)"
+    rf"(?:\s+\([^)\n]+\))?(?:\s*=+)?\s*$",
+    re.I,
+)
+
+
+def _github_log_step(line: str) -> str | None:
+    """Return the job/step prefix from a gh run view --log line."""
+    parts = line.split("\t", 2)
+    if len(parts) == 3:
+        return parts[0] + "\t" + parts[1]
+    return None
+
+
+def _ends_pytest_xfailures(payload: str, title: str | None) -> bool:
+    """Stop masking at a pytest section, duration footer, or later Actions step."""
+    if title is not None:
+        folded = title.casefold()
+        if folded in _PYTEST_SECTION_TITLES or _PYTEST_SESSION_RESULT.search(title):
+            return True
+    text = payload.strip()
+    if _PYTEST_SESSION_RESULT.search(text):
+        return True
+    # GitHub prints `##[group]Run <command>` at the start of a later step.
+    # Captured pytest stdout can contain `Run ...` or a bare `##[group]` line.
+    return text.startswith("##[group]Run ")
+
+
 def mask_pytest_xfailures(log: str) -> str:
     """Blank XFAILURES sections without changing offsets or line numbers."""
     chars = list(log)
     offset = 0
     masking = False
+    mask_step = None
     for line in log.splitlines(keepends=True):
-        payload = _line_payload(line.rstrip("\n"))
+        raw = line.rstrip("\n")
+        payload = _line_payload(raw)
         title = _pytest_banner_title(payload)
+        step = _github_log_step(raw)
         if masking:
-            if title is not None:
+            step_changed = mask_step is not None and step is not None and step != mask_step
+            if step_changed or _ends_pytest_xfailures(payload, title):
                 masking = False
+                mask_step = None
             else:
                 for index in range(offset, offset + len(line)):
                     if chars[index] != "\n":
@@ -269,6 +316,7 @@ def mask_pytest_xfailures(log: str) -> str:
                 continue
         if title is not None and title.casefold() == "xfailures":
             masking = True
+            mask_step = step
             for index in range(offset, offset + len(line)):
                 if chars[index] != "\n":
                     chars[index] = " "
