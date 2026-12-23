@@ -159,12 +159,12 @@ class RuleSignatureTests(unittest.TestCase):
             "verify\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z ##[group]Run echo cleanup\n"
             "verify\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z ##[error]cleanup note from ::error\n"
         )
-        later_post_annotation = (
+        later_successful_post = (
             "##[group]Run make lint\nlint failed\n"
             "##[error]Process completed with exit code 2.\n"
             "Post job cleanup.\n"
             "##[group]Run actions/checkout@v4\n"
-            "##[error]The process '/usr/bin/git' failed with exit code 128\n"
+            "git cleanup succeeded\n"
         )
         matcher_then_exit = (
             "##[group]Run make lint\n"
@@ -176,7 +176,7 @@ class RuleSignatureTests(unittest.TestCase):
         for log, case in (
             (later_annotation, "later-always-annotation"),
             (prefixed_later_annotation, "prefixed-later-always-annotation"),
-            (later_post_annotation, "later-post-annotation"),
+            (later_successful_post, "later-successful-post-checkout"),
             (matcher_then_exit, "problem-matcher-then-later-annotation"),
         ):
             for surface, result in self.diagnoses(log):
@@ -185,6 +185,40 @@ class RuleSignatureTests(unittest.TestCase):
                     self.assertEqual(result["failing_step"], "make lint")
                     self.assertNotEqual(result["failing_step"], "echo cleanup")
                     self.assertNotEqual(result["failing_step"], "actions/checkout@v4")
+
+        later_action_failure = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run actions/checkout@v4\n"
+            "##[error]The process '/usr/bin/git' failed with exit code 128\n"
+            "##[group]Run echo cleanup\n"
+        )
+        prefixed_later_action_failure = (
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run make lint\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:23.0000000Z lint: 3 problems\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:24.0000000Z ##[error]Process completed with exit code 2.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z ##[group]Run actions/checkout@v4\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z ##[error]The process '/usr/bin/git' failed with exit code 128\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:27.0000000Z ##[group]Run echo cleanup\n"
+        )
+        later_post_action_failure = (
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "Post job cleanup.\n"
+            "##[group]Run actions/checkout@v4\n"
+            "##[error]The process '/usr/bin/git' failed with exit code 128\n"
+        )
+        for log, case in (
+            (later_action_failure, "continue-on-error-then-action-failure"),
+            (prefixed_later_action_failure, "prefixed-continue-on-error-then-action-failure"),
+            (later_post_action_failure, "later-post-action-failure"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], "actions/checkout@v4")
+                    self.assertNotEqual(result["failing_step"], "make lint")
+                    self.assertNotEqual(result["failing_step"], "echo cleanup")
 
         continue_then_annotation = (
             "##[group]Run make lint\nlint: 3 problems\n"

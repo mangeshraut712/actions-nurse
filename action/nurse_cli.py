@@ -332,13 +332,14 @@ def mask_pytest_xfailures(log: str) -> str:
     return "".join(chars)
 
 
-# GitHub ends a failed step with a nonzero "Process completed with exit code"
-# annotation, then still starts later `if: always()` steps and post-job cleanup.
-# Those later groups are not the failure. `##[error]` is also used for `::error`,
-# `core.error`, and problem-matcher annotations, which do not fail the step, so
-# those lines are only a fallback when the log has no exit-code marker.
-# continue-on-error steps can emit an exit annotation and let the job continue,
-# so the last exit-code marker is the one that ended the job.
+# GitHub ends a failed `run` step with a nonzero "Process completed with exit
+# code" annotation, then still starts later `if: always()` steps and post-job
+# cleanup. JavaScript and Docker actions fail with ##[error] and do not print
+# that exit line. `##[error]` is also used for `::error`, `core.error`, and
+# problem-matcher annotations on steps that still succeed, so a shell step's
+# annotation is not treated as failure unless the runner printed an exit code.
+# continue-on-error steps can emit a failure marker and let the job continue,
+# so the last real failure marker is the one that ended the job.
 def _normalized_failure_payload(payload: str) -> str:
     """Strip GitHub annotation prefixes from one log payload."""
     folded = payload.strip().casefold()
@@ -366,18 +367,56 @@ def _is_error_annotation(payload: str) -> bool:
     return payload.strip().casefold().startswith("##[error]")
 
 
+def _run_command(payload: str) -> str | None:
+    """Return the command from a GitHub Run group line, if present."""
+    marker = "##[group]Run "
+    position = payload.find(marker)
+    if position != -1:
+        return payload[position + len(marker):].strip()
+    text = payload.strip()
+    if text.startswith("Run "):
+        return text[4:].strip()
+    return None
+
+
+def _is_action_run_target(command: str) -> bool:
+    """Return True when a Run line names an action rather than a shell command."""
+    text = command.strip()
+    if len(text) >= 2 and text[0] in "'\"" and text[-1] == text[0]:
+        text = text[1:-1].strip()
+    if text.casefold().startswith("docker://"):
+        return True
+    if " " in text or "\t" in text:
+        return False
+    slash = text.find("/")
+    at = text.find("@")
+    return slash > 0 and at > slash
+
+
 def _step_search_lines(log: str) -> list[str]:
     """Keep log lines up to the last GitHub step-failure annotation."""
     lines = log.splitlines()
-    last_exit = None
+    last_failure = None
     last_annotation = None
+    current_is_action = False
     for index, line in enumerate(lines):
         payload = _line_payload(line)
+        command = _run_command(payload)
+        if command is not None:
+            current_is_action = _is_action_run_target(command)
+            continue
+        if payload.strip().casefold().startswith("shell:"):
+            current_is_action = False
+            continue
         if _is_step_failure_marker(payload):
-            last_exit = index
-        elif _is_error_annotation(payload):
+            last_failure = index
+            continue
+        if _is_error_annotation(payload):
             last_annotation = index
-    last_failure = last_exit if last_exit is not None else last_annotation
+            if current_is_action:
+                last_failure = index
+    if last_failure is None:
+        last_failure = last_annotation
     if last_failure is None:
         return lines
     return lines[:last_failure]
