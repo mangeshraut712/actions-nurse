@@ -52,6 +52,47 @@ class RuleSignatureTests(unittest.TestCase):
                     self.assertIn("last started step", result["summary"])
                     self.assertNotIn("first error block", result["summary"])
 
+    def test_unknown_failure_ignores_later_cleanup_and_always_steps(self) -> None:
+        # GitHub still starts `if: always()` and post-job steps after a failed
+        # command. Those later groups are not the step that failed.
+        logs = (
+            "##[group]Run actions/checkout@v4\n##[endgroup]\n"
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run echo cleanup\ncleanup\n",
+            "Run actions/checkout@v4\nRun make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "Run echo cleanup\n",
+            "2026-12-16T20:27:22Z ##[group]Run make lint\n"
+            "2026-12-16T20:27:23Z lint failed\n"
+            "2026-12-16T20:27:24Z ##[error]Process completed with exit code 2.\n"
+            "2026-12-16T20:27:25Z ##[group]Run actions/upload-artifact@v4\n",
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run docker compose up\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:29.8318109Z failed to solve: unavailable\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:29.9425863Z ##[error]Process completed with exit code 1.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:29.9519622Z Post job cleanup.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:30.0195417Z ##[group]Run actions/checkout@v4\n",
+        )
+        expected = ("make lint", "make lint", "make lint", "docker compose up")
+        for log, step in zip(logs, expected):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, step=step):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], step)
+                    self.assertNotEqual(result["failing_step"], "echo cleanup")
+                    self.assertNotEqual(result["failing_step"], "actions/checkout@v4")
+                    self.assertNotEqual(result["failing_step"], "actions/upload-artifact@v4")
+
+        recognized = (
+            "##[group]Run pytest -q\nE       assert 1 == 2\n"
+            "##[error]Process completed with exit code 1.\n"
+            "##[group]Run echo cleanup\n"
+        )
+        for surface, result in self.diagnoses(recognized):
+            with self.subTest(surface=surface, case="recognized-before-cleanup"):
+                self.assertEqual(result["failing_step"], "Unit tests / pytest")
+                self.assertTrue(result["patterns"])
+
     def test_successful_tests_do_not_mask_later_checkout_failure(self) -> None:
         log = (
             "Run pytest -q\n12 passed in 0.2s\n"

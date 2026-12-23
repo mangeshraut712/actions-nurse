@@ -484,6 +484,24 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
     return {**payload, "fix_commands": [f"pytest -q {shlex.quote(match.group(1))}"]}
 
 
+# GitHub ends a failed `run` step with this annotation, then still starts later
+# `if: always()` steps and post-job cleanup. Those later groups are not the failure.
+_STEP_FAILURE_BOUNDARY = re.compile(
+    r"^(?:##\[error\])?(?:Process completed with exit code [1-9]\d*\.?|Post job cleanup\.?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _step_search_lines(log: str) -> list[str]:
+    """Keep log lines up to the first failed-step exit or post-job cleanup."""
+    kept: list[str] = []
+    for line in log.splitlines():
+        if _STEP_FAILURE_BOUNDARY.search(_line_payload(line).strip()):
+            break
+        kept.append(line)
+    return kept
+
+
 def rule_triage(log: str) -> TriageResult:
     # Style codes are presentation, not part of pytest's failure signatures.
     log = normalize_log_text(re.sub(r"\x1b\[[0-9;]*m", "", log))
@@ -501,12 +519,14 @@ def rule_triage(log: str) -> TriageResult:
         _, pattern, payload = first
         return result_from_data(with_failed_test_selector(payload, log), engine="rules", patterns=[pattern])
     step = "Unknown step"
-    # The failing step is the last one started, not the first (usually checkout).
+    # The failing step is the last one started before the job failed, not a later
+    # cleanup step and not the first step (usually checkout).
     # `gh run view --log-failed` prefixes each line with "job<TAB>step<TAB>timestamp ",
     # so the group marker is not at the start of the line there.
-    runs = [line.partition("##[group]Run ")[2] for line in log.splitlines() if "##[group]Run " in line]
+    step_lines = _step_search_lines(log)
+    runs = [line.partition("##[group]Run ")[2] for line in step_lines if "##[group]Run " in line]
     if not runs:
-        runs = [line[4:] for line in log.splitlines() if line.startswith("Run ")]
+        runs = [line[4:] for line in step_lines if line.startswith("Run ")]
     if runs:
         step = runs[-1].strip()
     return result_from_data({

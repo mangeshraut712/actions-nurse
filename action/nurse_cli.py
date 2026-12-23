@@ -332,6 +332,24 @@ def mask_pytest_xfailures(log: str) -> str:
     return "".join(chars)
 
 
+# GitHub ends a failed `run` step with this annotation, then still starts later
+# `if: always()` steps and post-job cleanup. Those later groups are not the failure.
+_STEP_FAILURE_BOUNDARY = re.compile(
+    r"^(?:##\[error\])?(?:Process completed with exit code [1-9]\d*\.?|Post job cleanup\.?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _step_search_lines(log: str) -> list[str]:
+    """Keep log lines up to the first failed-step exit or post-job cleanup."""
+    kept: list[str] = []
+    for line in log.splitlines():
+        if _STEP_FAILURE_BOUNDARY.search(_line_payload(line).strip()):
+            break
+        kept.append(line)
+    return kept
+
+
 def rule_triage(log: str) -> dict:
     log = normalize_rule_input(log)
     searchable = mask_pytest_xfailures(log)
@@ -348,10 +366,12 @@ def rule_triage(log: str) -> dict:
         _, pattern, payload = first
         return {**with_failed_test_selector(payload, log), "engine": "rules", "patterns": [pattern]}
     step = "Unknown step"
-    # The failing step is the last one started, not the first (usually checkout).
+    # The failing step is the last one started before the job failed, not a later
+    # cleanup step and not the first step (usually checkout).
     # `gh run view --log-failed` prefixes each line with "job<TAB>step<TAB>timestamp ",
     # so the group marker is not at the start of the line there.
-    runs = re.findall(r"##\[group\]Run (.+)$", log, re.M) or re.findall(r"^Run (.+)$", log, re.M)
+    step_log = "\n".join(_step_search_lines(log))
+    runs = re.findall(r"##\[group\]Run (.+)$", step_log, re.M) or re.findall(r"^Run (.+)$", step_log, re.M)
     if runs:
         step = redact_secrets(runs[-1]).strip() or "Unknown step"
     return {
