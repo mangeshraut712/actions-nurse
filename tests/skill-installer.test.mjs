@@ -38,6 +38,7 @@ test('packed skill works without the original checkout or a registry', t => {
   for (const [input, pattern] of [
     ['npm error Missing: pkg@1 from lock file', /lockfile mismatch/],
     ["E   ModuleNotFoundError: No module named 'private_module'", /Python import/],
+    ["ImportError: cannot import name 'missing' from 'private_module'", /Python import/],
     ["Cannot find module 'private_module' or its corresponding type declarations.", /module resolution/],
     ['error TS2322: incompatible types', /declared type/],
     ['Error: No artifacts named "github-pages" were found for this workflow run.', /Pages deployment/],

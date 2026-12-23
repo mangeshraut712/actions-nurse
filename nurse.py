@@ -136,6 +136,14 @@ RULES: list[tuple[str, dict[str, str]]] = [
         "confidence": "high",
         "fix_commands": [],
     }),
+    (r"ImportError: cannot import name ['\"][^'\"\n]+['\"] from (?:partially initialized module )?['\"][^'\"\n]+['\"]", {
+        "summary": "Python could not import a requested name.",
+        "failing_step": "Python import",
+        "root_cause": "The interpreter found the module, but the requested name was unavailable. The reason is unknown.",
+        "suggested_fix": "Compare the imported name with the exports of the referenced module at the failing revision.",
+        "confidence": "high",
+        "fix_commands": [],
+    }),
     (r"\berror TS2307:|Cannot find module ['\"][^'\"\n]+['\"] or its corresponding type declarations", {
         "summary": "TypeScript could not resolve a module or its type declarations.",
         "failing_step": "Typecheck / tsc",
