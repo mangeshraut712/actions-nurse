@@ -494,7 +494,7 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
 
 # GitHub ends a failed `run` step with a nonzero "Process completed with exit
 # code" annotation, then still starts later `if: always()` steps and post-job
-# cleanup. JavaScript and Docker actions fail with ##[error] and do not print
+# cleanup. JavaScript, Docker, and local actions fail with ##[error] and do not print
 # that exit line. `##[error]` is also used for `::error`, `core.error`, and
 # problem-matcher annotations on steps that still succeed, so a later action
 # annotation overrides an earlier hard failure only when it is a process
@@ -550,7 +550,12 @@ def _run_command(payload: str, *, allow_bare_run: bool = True) -> str | None:
 
 
 def _is_action_run_target(command: str) -> bool:
-    """Return True when a Run line names an action rather than a shell command."""
+    """Return True when a Run line names an action rather than a shell command.
+
+    Marketplace actions appear as owner/repo@ref. Local actions appear as
+    ./path or .\\path without a ref. A later unindented shell: header still
+    marks a run: script such as ./gradlew.
+    """
     text = command.strip()
     if len(text) >= 2 and text[0] in "'\"" and text[-1] == text[0]:
         text = text[1:-1].strip()
@@ -558,6 +563,8 @@ def _is_action_run_target(command: str) -> bool:
         return True
     if " " in text or "\t" in text:
         return False
+    if text.startswith("./") or text.startswith(".\\"):
+        return True
     slash = text.find("/")
     at = text.find("@")
     return slash > 0 and at > slash
