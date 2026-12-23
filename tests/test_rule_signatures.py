@@ -208,10 +208,20 @@ class RuleSignatureTests(unittest.TestCase):
             "##[group]Run actions/checkout@v4\n"
             "##[error]The process '/usr/bin/git' failed with exit code 128\n"
         )
+        indented_shell_in_action_env = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run actions/checkout@v4\n"
+            "env:\n"
+            "  shell: bash\n"
+            "##[error]The process '/usr/bin/git' failed with exit code 128\n"
+            "##[group]Run echo cleanup\n"
+        )
         for log, case in (
             (later_action_failure, "continue-on-error-then-action-failure"),
             (prefixed_later_action_failure, "prefixed-continue-on-error-then-action-failure"),
             (later_post_action_failure, "later-post-action-failure"),
+            (indented_shell_in_action_env, "indented-shell-in-action-env"),
         ):
             for surface, result in self.diagnoses(log):
                 with self.subTest(surface=surface, case=case):
@@ -219,6 +229,29 @@ class RuleSignatureTests(unittest.TestCase):
                     self.assertEqual(result["failing_step"], "actions/checkout@v4")
                     self.assertNotEqual(result["failing_step"], "make lint")
                     self.assertNotEqual(result["failing_step"], "echo cleanup")
+
+        successful_always_action_annotation = (
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run actions/upload-artifact@v4\n"
+            "##[error]core.error annotation from a successful always action\n"
+        )
+        prefixed_successful_always_action_annotation = (
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run make lint\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:23.0000000Z lint failed\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:24.0000000Z ##[error]Process completed with exit code 2.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z ##[group]Run actions/upload-artifact@v4\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z ##[error]core.error annotation from a successful always action\n"
+        )
+        for log, case in (
+            (successful_always_action_annotation, "successful-always-action-annotation"),
+            (prefixed_successful_always_action_annotation, "prefixed-successful-always-action-annotation"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], "make lint")
+                    self.assertNotEqual(result["failing_step"], "actions/upload-artifact@v4")
 
         continue_then_annotation = (
             "##[group]Run make lint\nlint: 3 problems\n"

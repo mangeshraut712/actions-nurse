@@ -336,8 +336,10 @@ def mask_pytest_xfailures(log: str) -> str:
 # code" annotation, then still starts later `if: always()` steps and post-job
 # cleanup. JavaScript and Docker actions fail with ##[error] and do not print
 # that exit line. `##[error]` is also used for `::error`, `core.error`, and
-# problem-matcher annotations on steps that still succeed, so a shell step's
-# annotation is not treated as failure unless the runner printed an exit code.
+# problem-matcher annotations on steps that still succeed, so a later action
+# annotation overrides an earlier hard failure only when it is a process
+# failure or the action ran during post-job cleanup. Runner `shell:` headers
+# are unindented; indented `shell:` lines in action env dumps are ignored.
 # continue-on-error steps can emit a failure marker and let the job continue,
 # so the last real failure marker is the one that ended the job.
 def _normalized_failure_payload(payload: str) -> str:
@@ -393,27 +395,55 @@ def _is_action_run_target(command: str) -> bool:
     return slash > 0 and at > slash
 
 
+def _is_script_shell_header(payload: str) -> bool:
+    """Return True for an unindented runner `shell:` header."""
+    return payload.casefold().startswith("shell:")
+
+
+def _is_post_cleanup_marker(payload: str) -> bool:
+    """Return True for the runner's post-job cleanup banner."""
+    return payload.strip().casefold() == "post job cleanup."
+
+
+def _is_process_failure_annotation(payload: str) -> bool:
+    """Return True when an annotation reports a process or command exit failure."""
+    return "failed with exit code" in _normalized_failure_payload(payload)
+
+
+def _action_error_is_failure(payload: str, saw_hard_failure: bool, in_post_cleanup: bool) -> bool:
+    """Return True when an action ##[error] should end unknown-step search."""
+    if not saw_hard_failure or in_post_cleanup:
+        return True
+    return _is_process_failure_annotation(payload)
+
+
 def _step_search_lines(log: str) -> list[str]:
     """Keep log lines up to the last GitHub step-failure annotation."""
     lines = log.splitlines()
     last_failure = None
     last_annotation = None
     current_is_action = False
+    in_post_cleanup = False
     for index, line in enumerate(lines):
         payload = _line_payload(line)
         command = _run_command(payload)
         if command is not None:
             current_is_action = _is_action_run_target(command)
             continue
-        if payload.strip().casefold().startswith("shell:"):
+        if _is_script_shell_header(payload):
             current_is_action = False
+            continue
+        if _is_post_cleanup_marker(payload):
+            in_post_cleanup = True
             continue
         if _is_step_failure_marker(payload):
             last_failure = index
             continue
         if _is_error_annotation(payload):
             last_annotation = index
-            if current_is_action:
+            if current_is_action and _action_error_is_failure(
+                payload, last_failure is not None, in_post_cleanup
+            ):
                 last_failure = index
     if last_failure is None:
         last_failure = last_annotation
