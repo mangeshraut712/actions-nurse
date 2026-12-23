@@ -5,7 +5,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-from nurse import _is_error_annotation, _is_step_failure_marker, rule_triage
+from nurse import _is_action_run_target, _is_error_annotation, _is_step_failure_marker, rule_triage
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI_SPEC = importlib.util.spec_from_file_location("nurse_rule_cli", ROOT / "action" / "nurse_cli.py")
@@ -253,6 +253,64 @@ class RuleSignatureTests(unittest.TestCase):
                     self.assertEqual(result["failing_step"], "make lint")
                     self.assertNotEqual(result["failing_step"], "actions/upload-artifact@v4")
 
+        later_local_action_failure = (
+            "##[group]Run make lint\nlint: 3 problems\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run ./.github/actions/deploy\n"
+            "with:\n"
+            "  target: prod\n"
+            "##[error]The process '/usr/bin/node' failed with exit code 1\n"
+        )
+        prefixed_later_local_action_failure = (
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:22.4013740Z ##[group]Run make lint\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:23.0000000Z lint: 3 problems\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:24.0000000Z ##[error]Process completed with exit code 2.\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:25.0000000Z ##[group]Run ./.github/actions/deploy\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:26.0000000Z with:\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:27.0000000Z   target: prod\n"
+            "verify\tUNKNOWN STEP\t2026-12-16T20:27:28.0000000Z ##[error]The process '/usr/bin/node' failed with exit code 1\n"
+        )
+        later_windows_local_action_failure = (
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run .\\.github\\actions\\deploy\n"
+            "##[error]The process 'C:\\hostedtoolcache\\node.exe' failed with exit code 1\n"
+        )
+        successful_always_local_action_annotation = (
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run ./.github/actions/notify\n"
+            "##[error]core.error annotation from a successful always action\n"
+        )
+        later_local_script_with_shell_header = (
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run ./gradlew\n"
+            "shell: /usr/bin/bash -e {0}\n"
+            "##[error]compiler note from a successful always script\n"
+        )
+        later_local_script_failure = (
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 2.\n"
+            "##[group]Run ./gradlew\n"
+            "shell: /usr/bin/bash -e {0}\n"
+            "gradle failed\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        for log, expected, rejected, case in (
+            (later_local_action_failure, "./.github/actions/deploy", "make lint", "continue-on-error-then-local-action-failure"),
+            (prefixed_later_local_action_failure, "./.github/actions/deploy", "make lint", "prefixed-continue-on-error-then-local-action-failure"),
+            (later_windows_local_action_failure, ".\\.github\\actions\\deploy", "make lint", "continue-on-error-then-windows-local-action-failure"),
+            (successful_always_local_action_annotation, "make lint", "./.github/actions/notify", "successful-always-local-action-annotation"),
+            (later_local_script_with_shell_header, "make lint", "./gradlew", "local-script-shell-header-keeps-prior-failure"),
+            (later_local_script_failure, "./gradlew", "make lint", "later-local-script-process-failure"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], expected)
+                    self.assertNotEqual(result["failing_step"], rejected)
+
         post_action_after_shell = (
             "##[group]Run make build\nbuild ok\n"
             "Post job cleanup.\n"
@@ -457,6 +515,18 @@ class RuleSignatureTests(unittest.TestCase):
         self.assertFalse(_is_step_failure_marker("Process completed with exit code 0."))
         self.assertTrue(_is_step_failure_marker("Error: Process completed with exit code 2."))
         self.assertTrue(_is_step_failure_marker("##[error]Process completed with exit code 2."))
+        for command, expected in (
+            ("actions/checkout@v4", True),
+            ("docker://alpine:3.20", True),
+            ("./.github/actions/deploy", True),
+            (".\\.github\\actions\\deploy", True),
+            ("./gradlew build", False),
+            ("make lint", False),
+            ("actions/checkout", False),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(_is_action_run_target(command), expected)
+                self.assertEqual(CLI._is_action_run_target(command), expected)
 
     def test_successful_tests_do_not_mask_later_checkout_failure(self) -> None:
         log = (
