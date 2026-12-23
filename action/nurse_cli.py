@@ -340,6 +340,8 @@ def mask_pytest_xfailures(log: str) -> str:
 # annotation overrides an earlier hard failure only when it is a process
 # failure or the action ran during post-job cleanup. Runner `shell:` headers
 # are unindented; indented `shell:` lines in action env dumps are ignored.
+# Post-job actions print `Post job cleanup.` instead of a `Run` group, so that
+# banner starts an action step. Cleanup state is scoped to one job.
 # continue-on-error steps can emit a failure marker and let the job continue,
 # so the last real failure marker is the one that ended the job.
 def _normalized_failure_payload(payload: str) -> str:
@@ -405,6 +407,31 @@ def _is_post_cleanup_marker(payload: str) -> bool:
     return payload.strip().casefold() == "post job cleanup."
 
 
+def _gh_job_name(line: str) -> str | None:
+    """Return the job name from a `gh run view --log-failed` prefix, if present."""
+    parts = line.split("\t", 2)
+    if len(parts) != 3:
+        return None
+    return parts[0]
+
+
+def _gh_step_name(line: str) -> str | None:
+    """Return a usable step name from a `gh run view --log-failed` prefix."""
+    parts = line.split("\t", 2)
+    if len(parts) != 3:
+        return None
+    name = parts[1].strip()
+    if not name or name.casefold() == "unknown step":
+        return None
+    return name
+
+
+def _is_job_setup_marker(payload: str) -> bool:
+    """Return True when a line starts a new GitHub Actions job."""
+    folded = payload.strip().casefold()
+    return folded == "set up job" or folded.startswith("current runner version:")
+
+
 def _is_process_failure_annotation(payload: str) -> bool:
     """Return True when an annotation reports a process or command exit failure."""
     return "failed with exit code" in _normalized_failure_payload(payload)
@@ -424,8 +451,19 @@ def _step_search_lines(log: str) -> list[str]:
     last_annotation = None
     current_is_action = False
     in_post_cleanup = False
+    current_job = None
     for index, line in enumerate(lines):
+        job = _gh_job_name(line)
+        if job is not None:
+            if current_job is not None and job != current_job:
+                current_is_action = False
+                in_post_cleanup = False
+            current_job = job
         payload = _line_payload(line)
+        if _is_job_setup_marker(payload):
+            current_is_action = False
+            in_post_cleanup = False
+            continue
         command = _run_command(payload)
         if command is not None:
             current_is_action = _is_action_run_target(command)
@@ -435,6 +473,7 @@ def _step_search_lines(log: str) -> list[str]:
             continue
         if _is_post_cleanup_marker(payload):
             in_post_cleanup = True
+            current_is_action = True
             continue
         if _is_step_failure_marker(payload):
             last_failure = index
@@ -452,6 +491,31 @@ def _step_search_lines(log: str) -> list[str]:
     return lines[:last_failure]
 
 
+def _unknown_failing_step(step_lines: list[str]) -> str:
+    """Name the last started step, including a post action that printed no Run group."""
+    last_cleanup = None
+    for index, line in enumerate(step_lines):
+        if _is_post_cleanup_marker(_line_payload(line)):
+            last_cleanup = index
+    if last_cleanup is not None:
+        later_run = False
+        for line in step_lines[last_cleanup + 1:]:
+            if _run_command(_line_payload(line)) is not None:
+                later_run = True
+                break
+        if not later_run:
+            for line in reversed(step_lines[last_cleanup:]):
+                name = _gh_step_name(line)
+                if name:
+                    return redact_secrets(name).strip() or "Post job cleanup"
+            return "Post job cleanup"
+    step_log = "\n".join(step_lines)
+    runs = re.findall(r"##\[group\]Run (.+)$", step_log, re.M) or re.findall(r"^Run (.+)$", step_log, re.M)
+    if runs:
+        return redact_secrets(runs[-1]).strip() or "Unknown step"
+    return "Unknown step"
+
+
 def rule_triage(log: str) -> dict:
     log = normalize_rule_input(log)
     searchable = mask_pytest_xfailures(log)
@@ -467,15 +531,11 @@ def rule_triage(log: str) -> dict:
     if first is not None:
         _, pattern, payload = first
         return {**with_failed_test_selector(payload, log), "engine": "rules", "patterns": [pattern]}
-    step = "Unknown step"
     # The failing step is the last one started before the job failed, not a later
     # cleanup step and not the first step (usually checkout).
     # `gh run view --log-failed` prefixes each line with "job<TAB>step<TAB>timestamp ",
     # so the group marker is not at the start of the line there.
-    step_log = "\n".join(_step_search_lines(log))
-    runs = re.findall(r"##\[group\]Run (.+)$", step_log, re.M) or re.findall(r"^Run (.+)$", step_log, re.M)
-    if runs:
-        step = redact_secrets(runs[-1]).strip() or "Unknown step"
+    step = _unknown_failing_step(_step_search_lines(log))
     return {
         "summary": "CI failed; no known pattern matched — inspect the last started step.",
         "failing_step": step,
