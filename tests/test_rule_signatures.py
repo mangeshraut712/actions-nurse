@@ -391,6 +391,38 @@ class FieldDiagnostics(unittest.TestCase):
                     if "AttributeError" in log:
                         self.assertNotIn("assertion", result["summary"])
 
+    def test_importerror_and_modulenotfound_keep_distinct_diagnoses(self) -> None:
+        missing_module = "ModuleNotFoundError: No module named 'missingpkg'\n"
+        missing_export = "ImportError: cannot import name 'missing' from 'math'\n"
+        circular = (
+            "ImportError: cannot import name 'x' from partially initialized module 'a' "
+            "(most likely due to a circular import)\n"
+        )
+        engines = (("app", lambda text: rule_triage(text).model_dump()), ("action", CLI.rule_triage))
+        for surface, engine in engines:
+            result = engine(missing_module)
+            with self.subTest(surface=surface, case="missing-module"):
+                self.assertEqual(result["failing_step"], "Python import")
+                self.assertEqual(result["summary"], "Python could not import a module.")
+                self.assertEqual(
+                    result["root_cause"],
+                    "The module was unavailable to the interpreter. The reason is unknown.",
+                )
+                self.assertIn("import path", result["suggested_fix"])
+        for log in (missing_export, circular):
+            for surface, engine in engines:
+                result = engine(log)
+                with self.subTest(surface=surface, log=log):
+                    self.assertEqual(result["failing_step"], "Python import")
+                    self.assertEqual(result["summary"], "Python could not import a requested name.")
+                    self.assertEqual(
+                        result["root_cause"],
+                        "The interpreter found the module, but the requested name was unavailable. The reason is unknown.",
+                    )
+                    self.assertIn("exports", result["suggested_fix"])
+                    self.assertNotEqual(result["summary"], "Python could not import a module.")
+                    self.assertNotIn("unavailable to the interpreter", result["root_cause"])
+
     def test_no_inference_from_generic_messages(self):
         for log in ("npm error code EUSAGE", "Run actions/deploy-pages@v4", "ModuleNotFoundError handled",
                     "ImportError handled", "cannot import name missing from pkg",
