@@ -446,9 +446,13 @@ def _is_job_setup_marker(payload: str) -> bool:
     return folded == "set up job" or folded.startswith("current runner version:")
 
 
-def _is_job_complete_marker(payload: str) -> bool:
+def _is_job_complete_marker(line: str, payload: str) -> bool:
     """Return True when a line ends a GitHub Actions job."""
-    return payload.strip().casefold() == "complete job"
+    folded = payload.strip().casefold()
+    if folded in {"complete job", "cleaning up orphan processes"}:
+        return True
+    step = _gh_step_name(line)
+    return step is not None and step.casefold() == "complete job"
 
 
 def _is_process_failure_annotation(payload: str) -> bool:
@@ -488,7 +492,7 @@ def _unknown_failing_step(log: str) -> str:
             in_post_cleanup = False
             current_step = _gh_step_name(line) or "Set up job"
             continue
-        if _is_job_complete_marker(payload):
+        if _is_job_complete_marker(line, payload):
             current_is_action = False
             in_post_cleanup = False
             continue

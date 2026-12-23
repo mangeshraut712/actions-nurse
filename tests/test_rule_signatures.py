@@ -366,6 +366,38 @@ class RuleSignatureTests(unittest.TestCase):
                 self.assertNotEqual(result["failing_step"], "make lint")
                 self.assertNotEqual(result["failing_step"], "echo leftover from post action output")
 
+        complete_job_then_later_failure = (
+            "##[group]Run make build\nbuild ok\n"
+            "Post job cleanup.\ncleanup ok\n"
+            "Cleaning up orphan processes\n"
+            "##[group]Run make lint\nlint failed\n"
+            "##[error]Process completed with exit code 1.\n"
+            "##[group]Run actions/upload-artifact@v4\n"
+            "##[error]core.error annotation from a successful always action\n"
+        )
+        prefixed_complete_job_then_later_failure = (
+            "build\tRun make build\t2026-12-16T20:27:22.4013740Z ##[group]Run make build\n"
+            "build\tRun make build\t2026-12-16T20:27:23.0000000Z build ok\n"
+            "build\tPost Run actions/checkout@v4\t2026-12-16T20:27:24.0000000Z Post job cleanup.\n"
+            "build\tComplete job\t2026-12-16T20:27:25.0000000Z Cleaning up orphan processes\n"
+            "test\tSet up job\t2026-12-16T20:27:26.0000000Z Set up job\n"
+            "test\tRun make lint\t2026-12-16T20:27:27.0000000Z ##[group]Run make lint\n"
+            "test\tRun make lint\t2026-12-16T20:27:28.0000000Z lint failed\n"
+            "test\tRun make lint\t2026-12-16T20:27:29.0000000Z ##[error]Process completed with exit code 1.\n"
+            "test\tRun actions/upload-artifact@v4\t2026-12-16T20:27:30.0000000Z ##[group]Run actions/upload-artifact@v4\n"
+            "test\tRun actions/upload-artifact@v4\t2026-12-16T20:27:31.0000000Z ##[error]core.error annotation from a successful always action\n"
+        )
+        for log, case in (
+            (complete_job_then_later_failure, "complete-job-resets-cleanup"),
+            (prefixed_complete_job_then_later_failure, "prefixed-complete-job-resets-cleanup"),
+        ):
+            for surface, result in self.diagnoses(log):
+                with self.subTest(surface=surface, case=case):
+                    self.assertEqual(result["patterns"], [])
+                    self.assertEqual(result["failing_step"], "make lint")
+                    self.assertNotEqual(result["failing_step"], "actions/upload-artifact@v4")
+                    self.assertNotEqual(result["failing_step"], "Post job cleanup")
+
         continue_then_annotation = (
             "##[group]Run make lint\nlint: 3 problems\n"
             "##[error]Process completed with exit code 2.\n"
