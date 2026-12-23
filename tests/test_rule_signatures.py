@@ -589,6 +589,14 @@ class RuleSignatureTests(unittest.TestCase):
             "2026-11-10T10:00:00Z FAILED tests/unit\n"
             "2026-11-10T10:00:01Z fatal: Authentication failed for 'https://github.com/acme/private.git/'\n"
         )
+        double_colon_prose_then_typecheck = (
+            "FAILED to connect to db::primary\n"
+            "error TS2322: Type 'string' is not assignable to type 'number'.\n"
+        )
+        lowercase_double_colon_prose_then_checkout = (
+            "failed handshake with peer::1\n"
+            "fatal: Authentication failed for 'https://github.com/acme/private.git/'\n"
+        )
         prefixed_summary = (
             "build\tRun tests\t2026-11-10T10:00:00Z FAILED tests/test_x.py::test_y - assert 1 == 2\n"
         )
@@ -627,6 +635,14 @@ class RuleSignatureTests(unittest.TestCase):
                 self.assertTrue(result["patterns"])
         for surface, result in self.diagnoses(timestamp_line_start_prose_then_checkout):
             with self.subTest(surface=surface, case="timestamp-line-start-prose-then-checkout"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
+                self.assertTrue(result["patterns"])
+        for surface, result in self.diagnoses(double_colon_prose_then_typecheck):
+            with self.subTest(surface=surface, case="double-colon-prose-then-typecheck"):
+                self.assertEqual(result["failing_step"], "Typecheck / tsc")
+                self.assertTrue(result["patterns"])
+        for surface, result in self.diagnoses(lowercase_double_colon_prose_then_checkout):
+            with self.subTest(surface=surface, case="lowercase-double-colon-prose-then-checkout"):
                 self.assertEqual(result["failing_step"], "Checkout / repository access")
                 self.assertTrue(result["patterns"])
         for log, command in (
