@@ -319,6 +319,28 @@ def normalize_log_text(log: str) -> str:
     return log.replace("\r\n", "\n").replace("\r", "\n")
 
 
+# pytest --xfail-tb prints expected-failure tracebacks under XFAILURES even when
+# the test run itself succeeded. Those E-lines are not CI failure evidence.
+_PYTEST_XFAILURES_HEADER = re.compile(
+    r"(?im)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?=+\s*XFAILURES\s*=+\s*$"
+)
+_PYTEST_SECTION_HEADER = re.compile(
+    r"(?m)^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\S+Z )?=+.+=+\s*$"
+)
+
+
+def mask_pytest_xfailures(log: str) -> str:
+    """Blank XFAILURES sections without changing offsets or line numbers."""
+    chars = list(log)
+    for header in _PYTEST_XFAILURES_HEADER.finditer(log):
+        following = _PYTEST_SECTION_HEADER.search(log, header.end())
+        end = following.start() if following else len(log)
+        for index in range(header.start(), end):
+            if chars[index] != "\n":
+                chars[index] = " "
+    return "".join(chars)
+
+
 def clean_text(value: Any, limit: int) -> str:
     # Redact before truncation so a clipped token cannot leave a usable prefix.
     cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(value or ""))
@@ -379,13 +401,14 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
 def rule_triage(log: str) -> TriageResult:
     # Style codes are presentation, not part of pytest's failure signatures.
     log = normalize_log_text(re.sub(r"\x1b\[[0-9;]*m", "", log))
+    searchable = mask_pytest_xfailures(log)
     # Prefer the first diagnostic line. On the same line, prefer the
     # specific rule (e.g. TS2305) over its general compiler fallback.
     first = None
     for pattern, payload in RULES:
-        match = re.search(pattern, log, re.I)
+        match = re.search(pattern, searchable, re.I)
         if match:
-            line = log.rfind("\n", 0, match.start()) + 1
+            line = searchable.rfind("\n", 0, match.start()) + 1
             if first is None or line < first[0]:
                 first = (line, pattern, payload)
     if first is not None:

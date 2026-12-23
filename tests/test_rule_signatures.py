@@ -148,6 +148,53 @@ class RuleSignatureTests(unittest.TestCase):
                     self.assertEqual(result["patterns"], [])
                     self.assertEqual(result["confidence"], "low")
 
+    def test_pytest_xfailure_tracebacks_are_not_failure_evidence(self) -> None:
+        xfail_log = (
+            "x.                                                                       [100%]\n"
+            "================================== XFAILURES ===================================\n"
+            "____________________________ test_expected_failure _____________________________\n"
+            "\n"
+            "    @pytest.mark.xfail\n"
+            "    def test_expected_failure():\n"
+            ">       assert 1 == 2\n"
+            "E       assert 1 == 2\n"
+            "\n"
+            "test_xfail.py:5: AssertionError\n"
+            "=========================== short test summary info ============================\n"
+            "XFAIL test_xfail.py::test_expected_failure\n"
+            "1 passed, 1 xfailed in 0.01s\n"
+        )
+        later_checkout = (
+            xfail_log
+            + "Run git fetch origin\nfatal: Authentication failed for repository\n"
+        )
+        later_real_failure = (
+            xfail_log
+            + "=================================== FAILURES ===================================\n"
+            "E       assert 3 == 4\n"
+            "FAILED tests/test_real.py::test_real - assert 3 == 4\n"
+        )
+        prefixed = (
+            "build\tRun tests\t2026-11-10T10:00:00Z ================================== XFAILURES ===================================\n"
+            "build\tRun tests\t2026-11-10T10:00:01Z E       assert 1 == 2\n"
+            "build\tRun tests\t2026-11-10T10:00:02Z =========================== short test summary info ============================\n"
+            "build\tRun deploy\t2026-11-10T10:00:03Z fatal: Authentication failed for repository\n"
+        )
+        for surface, result in self.diagnoses(xfail_log):
+            with self.subTest(surface=surface, case="xfail-only"):
+                self.assertEqual(result["patterns"], [])
+                self.assertEqual(result["confidence"], "low")
+        for surface, result in self.diagnoses(later_checkout):
+            with self.subTest(surface=surface, case="later-checkout"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
+        for surface, result in self.diagnoses(prefixed):
+            with self.subTest(surface=surface, case="prefixed-xfail"):
+                self.assertEqual(result["failing_step"], "Checkout / repository access")
+        for surface, result in self.diagnoses(later_real_failure):
+            with self.subTest(surface=surface, case="later-real-pytest"):
+                self.assertEqual(result["failing_step"], "Unit tests / pytest")
+                self.assertEqual(result["fix_commands"], ["pytest -q tests/test_real.py::test_real"])
+
     def test_colored_pytest_evidence_is_recognized_without_accepting_colored_node_assertions(self) -> None:
         for log in (
             "\x1b[1m\x1b[31mE       AssertionError: assert 1 == 2\x1b[0m",
