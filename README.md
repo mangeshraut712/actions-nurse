@@ -319,9 +319,10 @@ CI goes further: it builds the Docker Compose deployment and, against the
 container on port `8787`, runs `bash scripts/smoke.sh` (the original routes,
 including `/api/compare-image`), then `bash scripts/smoke_agentathon.sh
 http://127.0.0.1:8787` in reuse mode, then direct `/api/memory/seed` and
-`/api/memory/ask` checks. To reproduce that locally after `docker compose up -d --build`:
+`/api/memory/ask` checks. To reproduce that locally, start Compose in Rules-only mode:
 
 ```bash
+NURSE_RULES_ONLY=true docker compose up -d --build
 bash scripts/smoke.sh
 bash scripts/smoke_agentathon.sh http://127.0.0.1:8787
 ```
