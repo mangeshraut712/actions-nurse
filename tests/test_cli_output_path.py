@@ -26,3 +26,7 @@ class CliOutputPathTests(unittest.TestCase):
             self.assertIn(f"Could not write report to NURSE_OUTPUT {output}:", result.stderr)
             self.assertNotIn("Traceback", result.stderr)
             self.assertEqual(list(output.iterdir()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
