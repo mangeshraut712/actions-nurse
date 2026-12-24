@@ -277,6 +277,10 @@ class PytestRuleSelectorTests(unittest.TestCase):
         expected = ["pytest -q tests/new.py::test_real"]
         self.assertEqual(self.both(log), [expected, expected])
 
+    def test_redacted_doctest_selector_falls_back_on_both_surfaces(self) -> None:
+        log = "FAILED tests/tutorial.examples.reference.txt::reference.txt - Failed: example failed\n"
+        self.assertEqual(self.both(log), [["pytest -q"], ["pytest -q"]])
+
     def test_doctest_summaries_select_the_failed_node_on_both_surfaces(self) -> None:
         log = (
             "=========================== short test summary info ============================\n"

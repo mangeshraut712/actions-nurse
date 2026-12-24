@@ -494,7 +494,11 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
     match = PYTEST_FAILED_NODE.search(log, marker if marker != -1 else 0)
     if not match:
         return payload
-    return {**payload, "fix_commands": [f"pytest -q {shlex.quote(match.group(1))}"]}
+    node = match.group(1)
+    # A redacted selector would no longer identify the failed test.
+    if redact_secrets(node) != node:
+        return payload
+    return {**payload, "fix_commands": [f"pytest -q {shlex.quote(node)}"]}
 
 
 # GitHub ends a failed `run` step with a nonzero "Process completed with exit
