@@ -406,15 +406,50 @@ def _looks_like_dns_host(left: str) -> bool:
 
 def _rest_has_at_host(rest: str) -> bool:
     """True when rest still contains an @ whose remainder can start a host."""
+    return _last_at_host(rest) is not None
+
+
+def _last_at_host(rest: str) -> str | None:
+    """Return the host after the last @ that can start a host, if any."""
+    chosen = None
     search = 0
     while True:
         at = rest.find("@", search)
         if at < 0:
-            return False
+            return chosen
         host = rest[at + 1 :]
         if host == "" or (host[0] not in _HOST_STOP and not host[0].isspace()):
-            return True
+            chosen = host
         search = at + 1
+
+
+def _at_host_looks_like_url(host: str) -> bool:
+    """True when text after @ is a single-label host or has a URL port."""
+    if not host:
+        return True
+    index = 0
+    while index < len(host) and host[index] not in _HOST_STOP and not host[index].isspace():
+        index += 1
+    name = host[:index]
+    if name and "." not in name:
+        return True
+    if index < len(host) and host[index] == ":":
+        port = index + 1
+        return port < len(host) and host[port].isdigit()
+    return False
+
+
+def _dns_punct_keeps_userinfo(after: str, port: int, rest: str) -> bool:
+    """True when a DNS-looking name still has a digit password, not a port."""
+    host = _last_at_host(after)
+    if host is None:
+        return False
+    # A one-digit prefix such as 1)secret is a password, not a typical port.
+    if port == 1:
+        return True
+    if rest[:1].isdigit() and _rest_has_at_host(rest):
+        return True
+    return _at_host_looks_like_url(host)
 
 
 def _port_digits_ended(after: str, port: int, left: str) -> bool:
@@ -430,6 +465,8 @@ def _port_digits_ended(after: str, port: int, left: str) -> bool:
         scheme = rest.find("://")
         if scheme > 0 and "@" not in rest[:scheme] and not any(sep in rest[:scheme] for sep in "/?#"):
             return True
+        if dns and _dns_punct_keeps_userinfo(after, port, rest):
+            return False
         return dns
     # A real host:port may be closed by ) ] } > or sentence punctuation.
     # Digit passwords such as 1)secret, 1),secret, and 1.secret stay userinfo.
@@ -438,7 +475,7 @@ def _port_digits_ended(after: str, port: int, left: str) -> bool:
             return True
         if rest[0] in ",;":
             if dns:
-                return True
+                return not _dns_punct_keeps_userinfo(after, port, rest)
             at = rest.find("@")
             if at < 0:
                 return True
@@ -450,16 +487,18 @@ def _port_digits_ended(after: str, port: int, left: str) -> bool:
                 return False
             return True
         if rest[0] in "|\"')]}>/?#.!" or rest[0].isspace():
-            if not dns and _rest_has_at_host(rest):
+            if _rest_has_at_host(rest) and (not dns or _dns_punct_keeps_userinfo(after, port, rest)):
                 return False
             return True
-        return dns or not _rest_has_at_host(rest)
+        if _rest_has_at_host(rest) and (not dns or _dns_punct_keeps_userinfo(after, port, rest)):
+            return False
+        return True
     if nxt in ".!":
         if rest == "":
             return True
-        if dns:
-            return True
-        return not _rest_has_at_host(after)
+        if _rest_has_at_host(after) and (not dns or _dns_punct_keeps_userinfo(after, port, rest)):
+            return False
+        return True
     return False
 
 
