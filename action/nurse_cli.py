@@ -249,7 +249,10 @@ def _hostpart_ok(hostpart: str) -> bool:
         scheme = joined.find("://")
         if scheme > 0 and "@" not in joined[:scheme]:
             after = joined[scheme + 3 :]
-            return _userinfo_colon(after) is not None or "@" not in after
+            if _userinfo_colon(after) is not None or "@" not in after:
+                return True
+            # Username-only joins such as git@github.com are real URLs when this host is a name.
+            return "." in hostpart[:index] or "_" in hostpart[:index] or "-" in hostpart[:index]
     return False
 
 
@@ -267,8 +270,12 @@ def _userinfo_colon(window: str) -> int | None:
         port = 0
         while port < len(after) and after[port].isdigit():
             port += 1
-        if port and (port == len(after) or after[port] != "@"):
-            return None
+        if port:
+            nxt = after[port] if port < len(after) else ""
+            # A port is digits followed by the end of the authority or a delimiter.
+            # Digits that continue into a password, such as 1password@host, stay userinfo.
+            if nxt == "" or nxt in "/?#|,;\"'" or nxt.isspace():
+                return None
         if any(sep in window[:colon] for sep in "/?#"):
             return None
         return colon

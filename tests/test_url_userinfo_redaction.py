@@ -340,6 +340,28 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
                 self.assertNotIn("ss|https://word", redacted)
                 self.assertEqual(redacted, "https://[redacted]@host.example.com/path")
 
+    def test_digit_starting_password_is_redacted(self) -> None:
+        text = "https://user:1password@host.example.com/path"
+        for surface, redact in self.surfaces():
+            with self.subTest(surface=surface):
+                redacted = redact(text)
+                self.assertNotIn("1password", redacted)
+                self.assertEqual(redacted, "https://[redacted]@host.example.com/path")
+
+    def test_joined_username_only_url_keeps_the_first_host(self) -> None:
+        text = (
+            f"https://user:{PASSWORD_PLAIN}@host.example.com|"
+            "https://git@github.com/org/repo.git"
+        )
+        for surface, redact in self.surfaces():
+            with self.subTest(surface=surface):
+                redacted = redact(text)
+                self.assertNotIn(PASSWORD_PLAIN, redacted)
+                self.assertEqual(
+                    redacted,
+                    "https://[redacted]@host.example.com|https://git@github.com/org/repo.git",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
