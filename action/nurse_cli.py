@@ -201,7 +201,214 @@ _SECRET_VALUE = (
     r"(?:\"(?:\\(?:[\s\S]|$)|[^\"\\])*(?:\"|$)|"
     r"'(?:\\(?:[\s\S]|$)|[^'\\])*(?:'|$)|[^\s,;\"']+)"
 )
-_URL_USERINFO = re.compile(r"(://)[^/\s:@]+:[^/\s@]+@")
+# Password may contain '@'. After each '://', close userinfo at the first '@'
+# whose remainder starts with a host, including a truncated empty host.
+# Scan every scheme so a later credential URL on the same line is not skipped.
+_HARD_HOST_END = frozenset("/?#")
+_SOFT_HOST_END = frozenset(",;\"')]}>")
+_HOST_STOP = _HARD_HOST_END | _SOFT_HOST_END | frozenset("@:|([<{!$&'*+,=")
+
+
+def _hostpart_ok(hostpart: str) -> bool:
+    """True when text after '@' is empty or starts with a host, not more password."""
+    if hostpart == "":
+        return True
+    index = 0
+    if hostpart[0] == "[":
+        close = hostpart.find("]")
+        if close < 0:
+            return False
+        index = close + 1
+    else:
+        while (
+            index < len(hostpart)
+            and hostpart[index] not in _HOST_STOP
+            and not hostpart[index].isspace()
+        ):
+            index += 1
+        if index == 0:
+            return False
+    host = hostpart[:index]
+    if index < len(hostpart) and hostpart[index] == ":":
+        port = index + 1
+        if port >= len(hostpart) or not hostpart[port].isdigit():
+            return False
+        while port < len(hostpart) and hostpart[port].isdigit():
+            port += 1
+        index = port
+    if index == len(hostpart):
+        return True
+    nxt = hostpart[index]
+    rest = hostpart[index:]
+    if nxt in _HARD_HOST_END or nxt in _SOFT_HOST_END or nxt.isspace():
+        return True
+    if nxt in ".!" and (index + 1 == len(hostpart) or hostpart[index + 1] in _HARD_HOST_END or hostpart[index + 1].isspace()):
+        return True
+    # '|https://user:pass@host' joins another URL; '|https://word@host' is still password.
+    if nxt in "|," and "://" in rest:
+        joined = rest[1:]
+        scheme = joined.find("://")
+        if scheme > 0 and "@" not in joined[:scheme]:
+            after = joined[scheme + 3 :]
+            if _userinfo_colon(after) is not None or "@" not in after:
+                return True
+            # Username-only joins such as git@github.com are real URLs when this host is a name.
+            return _join_host_name(host)
+    return False
+
+
+def _join_host_name(host: str) -> bool:
+    """True when a host is specific enough to end before a username-only URL."""
+    if not host:
+        return False
+    if host[0] == "[":
+        return "]" in host
+    if host.lower() == "localhost":
+        return True
+    return "." in host or "_" in host or "-" in host
+
+
+def _inside_ipv6_brackets(window: str, index: int) -> bool:
+    """True when index sits inside an IPv6 host literal."""
+    return window[:index].count("[") > window[:index].count("]")
+
+
+_DNS_TAILS = frozenset({
+    "com", "org", "net", "edu", "gov", "mil", "int", "io", "co", "us", "uk",
+    "de", "info", "biz", "dev", "app", "internal", "local", "localhost",
+    "test", "example", "invalid", "lan", "home", "corp", "arpa", "xyz",
+    "cloud", "ai", "me", "tv", "cc", "gg", "sh", "fm", "to", "ly", "tech",
+    "online", "site", "store", "blog", "pro", "live", "news", "world",
+    "email", "group", "network", "systems", "services", "digital", "agency",
+    "solutions", "company", "software", "tools", "zone", "club", "space",
+    "website", "host", "shop", "art", "design", "studio", "media", "video",
+})
+
+
+def _looks_like_ipv4(host: str) -> bool:
+    parts = host.split(".")
+    if len(parts) != 4 or not all(part.isdigit() for part in parts):
+        return False
+    return all(0 <= int(part) <= 255 for part in parts)
+
+
+def _looks_like_dns_host(left: str) -> bool:
+    """True when text before a colon is a host, not a dotted username."""
+    if not left or any(sep in left for sep in "/?#@"):
+        return False
+    if left[0] == "[":
+        close = left.find("]")
+        return close > 0 and close == len(left) - 1
+    if left.lower() == "localhost" or _looks_like_ipv4(left):
+        return True
+    if "." not in left:
+        return False
+    if left.count(".") >= 2:
+        return True
+    tail = left.rsplit(".", 1)[-1].lower()
+    return tail in _DNS_TAILS or (len(tail) == 2 and tail.isalpha())
+
+
+def _rest_has_at_host(rest: str) -> bool:
+    """True when rest still contains an @ whose remainder can start a host."""
+    return _last_at_host(rest) is not None
+
+
+def _last_at_host(rest: str) -> str | None:
+    """Return the host after the last @ that can start a host, if any."""
+    chosen = None
+    search = 0
+    while True:
+        at = rest.find("@", search)
+        if at < 0:
+            return chosen
+        host = rest[at + 1 :]
+        if host == "" or (host[0] not in _HOST_STOP and not host[0].isspace()):
+            chosen = host
+        search = at + 1
+
+
+def _dns_punct_keeps_userinfo(after: str, port: int, rest: str) -> bool:
+    """True when a DNS-looking name still has a digit password, not a port."""
+    del rest
+    # A one-digit prefix such as 1)secret is a password, not a typical port.
+    return port == 1 and _rest_has_at_host(after)
+
+
+def _port_digits_ended(after: str, port: int, left: str) -> bool:
+    """True when digits after a colon are a port, not a password prefix."""
+    nxt = after[port] if port < len(after) else ""
+    if nxt == "" or nxt in "/?#|\"'" or nxt.isspace():
+        return True
+    rest = after[port + 1 :] if port < len(after) else ""
+    dns = _looks_like_dns_host(left)
+    # A comma or semicolon ends a port before a joined URL or a DNS host.
+    # user:123,456@host and user.name:123,456@host keep the comma in userinfo.
+    if nxt in ",;":
+        scheme = rest.find("://")
+        if scheme > 0 and "@" not in rest[:scheme] and not any(sep in rest[:scheme] for sep in "/?#"):
+            return True
+        if dns and _dns_punct_keeps_userinfo(after, port, rest):
+            return False
+        return dns
+    # A real host:port may be closed by ) ] } > or sentence punctuation.
+    # Digit passwords such as 1)secret, 1),secret, and 1.secret stay userinfo.
+    if nxt in ")]}>":
+        if rest == "":
+            return True
+        if rest[0] in ",;":
+            if dns:
+                return not _dns_punct_keeps_userinfo(after, port, rest)
+            at = rest.find("@")
+            if at < 0:
+                return True
+            host_after = rest[at + 1 :]
+            # user:1),secret@host keeps userinfo; db:5432),admin@example.com stays a port.
+            if any(sep in host_after for sep in "/?#:") or (
+                host_after and "." not in host_after.split("/", 1)[0]
+            ):
+                return False
+            return True
+        if rest[0] in "|\"')]}>/?#.!" or rest[0].isspace():
+            if _rest_has_at_host(rest) and (not dns or _dns_punct_keeps_userinfo(after, port, rest)):
+                return False
+            return True
+        if _rest_has_at_host(rest) and (not dns or _dns_punct_keeps_userinfo(after, port, rest)):
+            return False
+        return True
+    if nxt in ".!":
+        if rest == "":
+            return True
+        if _rest_has_at_host(after) and (not dns or _dns_punct_keeps_userinfo(after, port, rest)):
+            return False
+        return True
+    return False
+
+
+def _userinfo_colon(window: str) -> int | None:
+    """Return the user:password colon, skipping scheme, IPv6, and port colons."""
+    start = 0
+    while True:
+        colon = window.find(":", start)
+        if colon <= 0:
+            return None
+        if _inside_ipv6_brackets(window, colon):
+            start = colon + 1
+            continue
+        if window[colon : colon + 3] == "://":
+            start = colon + 3
+            continue
+        after = window[colon + 1 :]
+        port = 0
+        while port < len(after) and after[port].isdigit():
+            port += 1
+        if port and _port_digits_ended(after, port, window[:colon]):
+            return None
+        if any(sep in window[:colon] for sep in "/?#"):
+            return None
+        return colon
+
+
 _LOG_SECRET = re.compile(
     r"(?:https?://)?hooks\.slack\.com/services/[A-Za-z0-9]+/[A-Za-z0-9]+/[A-Za-z0-9]+"
     r"|[\"']?\b(?:[\w-]*[_-])?(?:authorization|proxy-authorization|Bearer|token|password|api[_ -]?key|"
@@ -226,9 +433,55 @@ _CAMEL_SECRET = re.compile(
 )
 
 
+def _userinfo_end(window: str) -> int | None:
+    """Return the '@' index that ends user:password, or None."""
+    colon = _userinfo_colon(window)
+    if colon is None:
+        return None
+    search_from = colon + 1
+    next_scheme = window.find("://", search_from)
+    chosen = None
+    while True:
+        at = window.find("@", search_from)
+        if at < 0:
+            return chosen
+        # Prefer an @ before a later scheme; keep scanning if the password itself contains ://.
+        if next_scheme >= 0 and at > next_scheme and chosen is not None:
+            return chosen
+        hostpart = window[at + 1 :]
+        if window[colon + 1 : at] and _hostpart_ok(hostpart):
+            chosen = at
+            if next_scheme < 0 or at < next_scheme:
+                return at
+        search_from = at + 1
+
+
+def _redact_url_credentials(text: str) -> str:
+    """Redact URL userinfo, including later credential URLs in the same span."""
+    out: list[str] = []
+    pos = 0
+    while True:
+        idx = text.find("://", pos)
+        if idx < 0:
+            out.append(text[pos:])
+            return "".join(out)
+        out.append(text[pos : idx + 3])
+        start = idx + 3
+        end = start
+        while end < len(text) and not text[end].isspace():
+            end += 1
+        window = text[start:end]
+        at = _userinfo_end(window)
+        if at is None:
+            pos = start
+            continue
+        out.append("[redacted]@")
+        pos = start + at + 1
+
+
 def redact_secrets(value: object) -> str:
     """Replace credential-shaped text before it is displayed or forwarded."""
-    text = _URL_USERINFO.sub(r"\1[redacted]@", str(value or ""))
+    text = _redact_url_credentials(str(value or ""))
     text = _LOG_SECRET.sub("[redacted]", text)
     return _CAMEL_SECRET.sub("[redacted]", text)
 
