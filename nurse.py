@@ -296,7 +296,11 @@ _SECRET_VALUE = (
     r"(?:\"(?:\\(?:[\s\S]|$)|[^\"\\])*(?:\"|$)|"
     r"'(?:\\(?:[\s\S]|$)|[^'\\])*(?:'|$)|[^\s,;\"']+)"
 )
-_URL_USERINFO = re.compile(r"(://)[^/\s:@]+:[^/\s@]+@")
+# Password may contain '@'. Match user:password through the last '@' in the
+# authority so the remainder of the password is not left beside the host.
+# Stop at whitespace, quotes, or '/', '?', '#' so a later URL or prose on the
+# same line is not swallowed.
+_URL_USERINFO = re.compile(r"(://)[^/\s:?#\"']+:[^/\s/?#\"']+@")
 _LOG_SECRET = re.compile(
     r"(?:https?://)?hooks\.slack\.com/services/[A-Za-z0-9]+/[A-Za-z0-9]+/[A-Za-z0-9]+"
     r"|[\"']?\b(?:[\w-]*[_-])?(?:authorization|proxy-authorization|Bearer|token|password|api[_ -]?key|"

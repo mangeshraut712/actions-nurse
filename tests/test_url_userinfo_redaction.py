@@ -1,0 +1,154 @@
+"""URL userinfo redaction must hide passwords that contain literal '@'."""
+from __future__ import annotations
+
+import importlib.util
+import unittest
+from pathlib import Path
+
+from nurse import redact_secrets
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI_SPEC = importlib.util.spec_from_file_location(
+    "actions_nurse_cli_url_userinfo", ROOT / "action" / "nurse_cli.py"
+)
+assert CLI_SPEC and CLI_SPEC.loader
+CLI = importlib.util.module_from_spec(CLI_SPEC)
+CLI_SPEC.loader.exec_module(CLI)
+
+# Inert markers. These are not real credentials.
+PASSWORD_ONE_AT = "p@ssword"
+PASSWORD_MANY_AT = "a@b@c"
+PASSWORD_PLAIN = "s3cret"
+
+
+class UrlUserinfoRedactionTests(unittest.TestCase):
+    def surfaces(self):
+        yield "app", redact_secrets
+        yield "action", CLI.redact_secrets
+
+    def assert_redacted(self, text: str, *secrets: str, kept: tuple[str, ...] = ()) -> None:
+        for surface, redact in self.surfaces():
+            with self.subTest(surface=surface, text=text):
+                redacted = redact(text)
+                for secret in secrets:
+                    self.assertNotIn(secret, redacted)
+                self.assertIn("[redacted]", redacted)
+                for fragment in kept:
+                    self.assertIn(fragment, redacted)
+
+    def assert_unchanged(self, text: str) -> None:
+        for surface, redact in self.surfaces():
+            with self.subTest(surface=surface, text=text):
+                self.assertEqual(redact(text), text)
+
+    def test_single_at_password_is_redacted(self) -> None:
+        text = f"https://user:{PASSWORD_PLAIN}@host.example.com/path"
+        self.assert_redacted(
+            text,
+            PASSWORD_PLAIN,
+            "user:" + PASSWORD_PLAIN,
+            kept=("https://[redacted]@host.example.com/path",),
+        )
+
+    def test_password_with_one_at_is_fully_redacted(self) -> None:
+        text = f"https://user:{PASSWORD_ONE_AT}@host.example.com/path"
+        self.assert_redacted(
+            text,
+            PASSWORD_ONE_AT,
+            "ssword",
+            kept=("https://[redacted]@host.example.com/path",),
+        )
+
+    def test_password_with_multiple_at_signs_is_fully_redacted(self) -> None:
+        text = f"https://user:{PASSWORD_MANY_AT}@host/path"
+        self.assert_redacted(
+            text,
+            PASSWORD_MANY_AT,
+            "b@c",
+            kept=("https://[redacted]@host/path",),
+        )
+
+    def test_multiple_urls_on_one_line_are_redacted_independently(self) -> None:
+        text = (
+            f"fetch https://user:{PASSWORD_ONE_AT}@host1.example/a "
+            f"then https://other:{PASSWORD_MANY_AT}@host2.example/b"
+        )
+        for surface, redact in self.surfaces():
+            with self.subTest(surface=surface):
+                redacted = redact(text)
+                self.assertNotIn(PASSWORD_ONE_AT, redacted)
+                self.assertNotIn(PASSWORD_MANY_AT, redacted)
+                self.assertNotIn("ssword", redacted)
+                self.assertEqual(
+                    redacted,
+                    "fetch https://[redacted]@host1.example/a "
+                    "then https://[redacted]@host2.example/b",
+                )
+
+    def test_ports_paths_queries_and_fragments_are_preserved(self) -> None:
+        cases = (
+            (
+                f"https://user:{PASSWORD_ONE_AT}@host.example.com:8443/path",
+                "https://[redacted]@host.example.com:8443/path",
+            ),
+            (
+                f"https://user:{PASSWORD_ONE_AT}@host.example.com/path?x=1",
+                "https://[redacted]@host.example.com/path?x=1",
+            ),
+            (
+                f"https://user:{PASSWORD_ONE_AT}@host.example.com/path?x=1#frag",
+                "https://[redacted]@host.example.com/path?x=1#frag",
+            ),
+            (
+                f"https://user:{PASSWORD_ONE_AT}@host.example.com?x=1",
+                "https://[redacted]@host.example.com?x=1",
+            ),
+            (
+                f"https://user:{PASSWORD_ONE_AT}@host.example.com#frag",
+                "https://[redacted]@host.example.com#frag",
+            ),
+        )
+        for text, expected in cases:
+            for surface, redact in self.surfaces():
+                with self.subTest(surface=surface, text=text):
+                    redacted = redact(text)
+                    self.assertNotIn(PASSWORD_ONE_AT, redacted)
+                    self.assertNotIn("ssword", redacted)
+                    self.assertEqual(redacted, expected)
+
+    def test_quoted_urls_stop_at_the_closing_quote(self) -> None:
+        text = f'clone "https://user:{PASSWORD_ONE_AT}@host.example.com/repo.git" next'
+        self.assert_redacted(
+            text,
+            PASSWORD_ONE_AT,
+            "ssword",
+            kept=('https://[redacted]@host.example.com/repo.git"', "next"),
+        )
+
+    def test_email_addresses_and_plain_prose_are_not_redacted(self) -> None:
+        for text in (
+            "contact admin@example.com for help",
+            "mailto is unused; ping ops@ci.example.test after the job",
+            "user@host is not a URL with a password",
+            "https://host.example.com/path and later admin@example.com",
+            "compare user:pass without a scheme to admin@example.com",
+        ):
+            self.assert_unchanged(text)
+
+    def test_url_redaction_does_not_consume_a_later_email_on_the_same_line(self) -> None:
+        text = f"https://user:{PASSWORD_PLAIN}@host.example.com/path and notify admin@example.com"
+        for surface, redact in self.surfaces():
+            with self.subTest(surface=surface):
+                redacted = redact(text)
+                self.assertNotIn(PASSWORD_PLAIN, redacted)
+                self.assertEqual(
+                    redacted,
+                    "https://[redacted]@host.example.com/path and notify admin@example.com",
+                )
+
+    def test_username_only_url_without_password_is_unchanged(self) -> None:
+        self.assert_unchanged("https://git@github.com/org/repo.git")
+
+
+if __name__ == "__main__":
+    unittest.main()
