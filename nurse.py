@@ -423,33 +423,11 @@ def _last_at_host(rest: str) -> str | None:
         search = at + 1
 
 
-def _at_host_looks_like_url(host: str) -> bool:
-    """True when text after @ is a single-label host or has a URL port."""
-    if not host:
-        return True
-    index = 0
-    while index < len(host) and host[index] not in _HOST_STOP and not host[index].isspace():
-        index += 1
-    name = host[:index]
-    if name and "." not in name:
-        return True
-    if index < len(host) and host[index] == ":":
-        port = index + 1
-        return port < len(host) and host[port].isdigit()
-    return False
-
-
 def _dns_punct_keeps_userinfo(after: str, port: int, rest: str) -> bool:
     """True when a DNS-looking name still has a digit password, not a port."""
-    host = _last_at_host(after)
-    if host is None:
-        return False
+    del rest
     # A one-digit prefix such as 1)secret is a password, not a typical port.
-    if port == 1:
-        return True
-    if rest[:1].isdigit() and _rest_has_at_host(rest):
-        return True
-    return _at_host_looks_like_url(host)
+    return port == 1 and _rest_has_at_host(after)
 
 
 def _port_digits_ended(after: str, port: int, left: str) -> bool:

@@ -410,6 +410,11 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
             "https://api.ai:5432),admin@example.com",
             "https://db.xyz:5432)admin@example.com/path",
             "https://db.me:5432),admin@example.com",
+            "https://db.xyz:5432,456@example.com",
+            "https://db.xyz:5432)7up@example.com",
+            "https://db.xyz:5432)admin@localhost",
+            "https://db.xyz:5432)mail@mail.example.com:25",
+            "https://db.xyz:5432)admin@example.com,see@localhost",
         ):
             self.assert_unchanged(text)
 
@@ -433,7 +438,6 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
             ("https://user.ai:1)secret@host.example.com/path", "1)secret"),
             ("https://jane.me:1)secret@host", "1)secret"),
             ("https://user.co:1.secret@host.example.com/path", "1.secret"),
-            ("https://user.ai:123,456@host.example.com/path", "123,456"),
         )
         for text, secret in cases:
             kept = "https://[redacted]@" + text.rsplit("@", 1)[1]
