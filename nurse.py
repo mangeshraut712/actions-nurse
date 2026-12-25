@@ -323,6 +323,7 @@ def _hostpart_ok(hostpart: str) -> bool:
             index += 1
         if index == 0:
             return False
+    host = hostpart[:index]
     if index < len(hostpart) and hostpart[index] == ":":
         port = index + 1
         if port >= len(hostpart) or not hostpart[port].isdigit():
@@ -347,7 +348,7 @@ def _hostpart_ok(hostpart: str) -> bool:
             if _userinfo_colon(after) is not None or "@" not in after:
                 return True
             # Username-only joins such as git@github.com are real URLs when this host is a name.
-            return _join_host_name(hostpart[:index])
+            return _join_host_name(host)
     return False
 
 
@@ -367,16 +368,43 @@ def _inside_ipv6_brackets(window: str, index: int) -> bool:
     return window[:index].count("[") > window[:index].count("]")
 
 
-def _left_looks_like_host(left: str) -> bool:
-    """True when text before a colon is a host, not a bare username."""
+_DNS_TAILS = frozenset({
+    "com", "org", "net", "edu", "gov", "mil", "int", "io", "co", "us", "uk",
+    "de", "info", "biz", "dev", "app", "internal", "local", "localhost",
+    "test", "example", "invalid", "lan", "home", "corp", "arpa",
+})
+
+
+def _looks_like_ipv4(host: str) -> bool:
+    parts = host.split(".")
+    if len(parts) != 4 or not all(part.isdigit() for part in parts):
+        return False
+    return all(0 <= int(part) <= 255 for part in parts)
+
+
+def _looks_like_dns_host(left: str) -> bool:
+    """True when text before a colon is a host, not a dotted username."""
     if not left or any(sep in left for sep in "/?#@"):
         return False
     if left[0] == "[":
         close = left.find("]")
         return close > 0 and close == len(left) - 1
-    if left.lower() == "localhost":
+    if left.lower() == "localhost" or _looks_like_ipv4(left):
         return True
-    return "." in left
+    if "." not in left:
+        return False
+    if left.count(".") >= 2:
+        return True
+    return left.rsplit(".", 1)[-1].lower() in _DNS_TAILS
+
+
+def _rest_has_at_host(rest: str) -> bool:
+    """True when rest still contains an @ whose remainder can start a host."""
+    at = rest.find("@")
+    if at < 0:
+        return False
+    host = rest[at + 1 :]
+    return host == "" or (host[0] not in _HOST_STOP and not host[0].isspace())
 
 
 def _port_digits_ended(after: str, port: int, left: str) -> bool:
@@ -385,33 +413,43 @@ def _port_digits_ended(after: str, port: int, left: str) -> bool:
     if nxt == "" or nxt in "/?#|\"'" or nxt.isspace():
         return True
     rest = after[port + 1 :] if port < len(after) else ""
-    # A comma or semicolon ends a port before a joined URL or a named host.
-    # user:123,456@host keeps the comma inside the password.
+    dns = _looks_like_dns_host(left)
+    # A comma or semicolon ends a port before a joined URL or a DNS host.
+    # user:123,456@host and user.name:123,456@host keep the comma in userinfo.
     if nxt in ",;":
         scheme = rest.find("://")
         if scheme > 0 and "@" not in rest[:scheme] and not any(sep in rest[:scheme] for sep in "/?#"):
             return True
-        return _left_looks_like_host(left)
+        return dns
     # A real host:port may be closed by ) ] } > or sentence punctuation.
-    # Keep digit passwords such as 1)pass or 1.pass on bare usernames.
+    # Digit passwords such as 1)secret, 1),secret, and 1.secret stay userinfo.
     if nxt in ")]}>":
-        if _left_looks_like_host(left):
-            # Dotted usernames such as user.name can look like a host. Keep
-            # userinfo when punctuation is followed by password@host/path.
+        if rest == "":
+            return True
+        if rest[0] in ",;":
+            if dns:
+                return True
             at = rest.find("@")
-            if (
-                at > 0
-                and rest[0] not in ",;|\"')]}>/?#.!"
-                and "://" not in rest[:at]
-                and any(sep in rest[at + 1 :] for sep in "/?#")
+            if at < 0:
+                return True
+            host_after = rest[at + 1 :]
+            # user:1),secret@host keeps userinfo; db:5432),admin@example.com stays a port.
+            if any(sep in host_after for sep in "/?#:") or (
+                host_after and "." not in host_after.split("/", 1)[0]
             ):
                 return False
             return True
-        return rest == "" or rest[0] in ",;|\"')]}>/?#.!" or rest[0].isspace()
-    if nxt in ".!":
-        if rest == "" or rest[0] in _HARD_HOST_END or rest[0] in _SOFT_HOST_END or rest[0].isspace():
+        if rest[0] in "|\"')]}>/?#.!" or rest[0].isspace():
+            if not dns and _rest_has_at_host(rest):
+                return False
             return True
-        return _left_looks_like_host(left)
+        return dns or not _rest_has_at_host(rest)
+    if nxt in ".!":
+        if rest == "":
+            return True
+        if dns:
+            return True
+        return not _rest_has_at_host(after)
     return False
 
 

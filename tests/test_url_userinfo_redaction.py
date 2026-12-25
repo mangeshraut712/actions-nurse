@@ -371,6 +371,13 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
                 ),
                 "https://[redacted]@[::1]|https://git@github.com/org/repo.git",
             ),
+            (
+                (
+                    f"https://user:{PASSWORD_PLAIN}@localhost:5432|"
+                    "https://git@github.com/org/repo.git"
+                ),
+                "https://[redacted]@localhost:5432|https://git@github.com/org/repo.git",
+            ),
         )
         for text, expected in cases:
             for surface, redact in self.surfaces():
@@ -393,6 +400,9 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
             "https://[::1]:5432),admin@example.com",
             "https://[::1]/path,admin@example.com",
             "https://db.example.com:5432),https://git@github.com/org/repo.git",
+            "https://db.example.com:5432)admin@example.com",
+            "https://db.example.com:5432)admin@example.com/path",
+            "https://db.example.com:5432]see@example.com/x",
         ):
             self.assert_unchanged(text)
 
@@ -405,13 +415,16 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
             ("https://user:5432@host.example.com/path", "5432"),
             ("https://user:123,456@host.example.com/path", "123,456"),
             ("https://user:123;456@host.example.com/path", "123;456"),
+            ("https://user.name:1)secret@host", "1)secret"),
+            ("https://user.name:1)secret@host:8443", "1)secret"),
+            ("https://user.name:1.secret@host.example.com/path", "1.secret"),
+            ("https://user:1.?secret@host.example.com/path", "1.?secret"),
+            ("https://user:1),secret@host.example.com/path", "1),secret"),
+            ("https://user:1).secret@host.example.com/path", "1).secret"),
         )
         for text, secret in cases:
-            self.assert_redacted(
-                text,
-                secret,
-                kept=("https://[redacted]@host.example.com/path",),
-            )
+            kept = "https://[redacted]@" + text.split("@", 1)[1]
+            self.assert_redacted(text, secret, kept=(kept,))
 
     def test_ported_host_comma_does_not_start_false_userinfo(self) -> None:
         for text in (
