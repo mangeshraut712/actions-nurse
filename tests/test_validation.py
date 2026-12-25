@@ -277,6 +277,27 @@ class PytestRuleSelectorTests(unittest.TestCase):
         expected = ["pytest -q tests/new.py::test_real"]
         self.assertEqual(self.both(log), [expected, expected])
 
+    def test_redacted_doctest_selector_falls_back_on_both_surfaces(self) -> None:
+        log = "FAILED tests/tutorial.examples.reference.txt::reference.txt - Failed: example failed\n"
+        self.assertEqual(self.both(log), [["pytest -q"], ["pytest -q"]])
+
+    def test_doctest_summaries_select_the_failed_node_on_both_surfaces(self) -> None:
+        log = (
+            "=========================== short test summary info ============================\n"
+            "FAILED example.txt::example.txt\n"
+            "FAILED guide.rst::guide.rst\n"
+        )
+        expected = ["pytest -q example.txt::example.txt"]
+        self.assertEqual(self.both(log), [expected, expected])
+        prefixed = (
+            "build\tRun tests\t2026-11-25T00:00:00Z FAILED tests/example.txt::example.txt"
+            " - Failed: doctest example failed\n"
+        )
+        self.assertEqual(
+            self.both(prefixed),
+            [["pytest -q tests/example.txt::example.txt"], ["pytest -q tests/example.txt::example.txt"]],
+        )
+
 
 class ActionReportWriteTests(unittest.TestCase):
     def test_report_is_written_as_utf8_into_a_missing_directory(self) -> None:

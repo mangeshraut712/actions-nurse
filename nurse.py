@@ -473,9 +473,10 @@ def result_from_data(data: dict[str, Any], *, engine: str, model: str = "", patt
 # optionally behind the "job<TAB>step<TAB>" prefix from `gh run view --log-failed` and the
 # ISO timestamp that Actions puts on each line of a downloaded job log.
 # The node id is limited to characters that cannot change a shell command, and indented
-# assertion text (for example "E   FAILED ...") does not match.
+# assertion text (for example "E   FAILED ...") does not match. Doctest files use the
+# same `path.ext::name` shape as `.py` tests, so the selector is not limited to `.py`.
 PYTEST_FAILED_NODE = re.compile(
-    r"^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?FAILED ([\w./-]{1,100}\.py::[\w.:\[\]-]{1,80})(?: - .*)?$",
+    r"^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?FAILED ([\w./-]{1,100}\.[A-Za-z][A-Za-z0-9]{0,9}::[\w.:\[\]-]{1,80})(?: - .*)?$",
     re.M,
 )
 
@@ -493,7 +494,11 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
     match = PYTEST_FAILED_NODE.search(log, marker if marker != -1 else 0)
     if not match:
         return payload
-    return {**payload, "fix_commands": [f"pytest -q {shlex.quote(match.group(1))}"]}
+    node = match.group(1)
+    # A redacted selector would no longer identify the failed test.
+    if redact_secrets(node) != node:
+        return payload
+    return {**payload, "fix_commands": [f"pytest -q {shlex.quote(node)}"]}
 
 
 # GitHub ends a failed `run` step with a nonzero "Process completed with exit
