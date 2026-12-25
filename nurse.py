@@ -299,7 +299,9 @@ _SECRET_VALUE = (
 # Password may contain '@'. After each '://', close userinfo at the first '@'
 # whose remainder starts with a host, including a truncated empty host.
 # Scan every scheme so a later credential URL on the same line is not skipped.
-_HOST_DELIMS = frozenset("/?# ,;|\"'<>()[]!")
+_HOST_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~-")
+_HARD_HOST_END = frozenset("/?#")
+_SOFT_HOST_END = frozenset(",;\"')]}>")
 
 
 def _hostpart_ok(hostpart: str) -> bool:
@@ -313,14 +315,7 @@ def _hostpart_ok(hostpart: str) -> bool:
             return False
         index = close + 1
     else:
-        if hostpart[0] in _HOST_DELIMS or hostpart[0] in "@:":
-            return False
-        while (
-            index < len(hostpart)
-            and hostpart[index] not in _HOST_DELIMS
-            and hostpart[index] not in "@:"
-            and not hostpart[index].isspace()
-        ):
+        while index < len(hostpart) and hostpart[index] in _HOST_CHARS:
             index += 1
         if index == 0:
             return False
@@ -334,7 +329,18 @@ def _hostpart_ok(hostpart: str) -> bool:
     if index == len(hostpart):
         return True
     nxt = hostpart[index]
-    return nxt != "@" and (nxt in _HOST_DELIMS or nxt in ".!" or nxt.isspace() or not nxt.isalnum())
+    rest = hostpart[index:]
+    if nxt in _HARD_HOST_END or nxt in _SOFT_HOST_END or nxt.isspace():
+        return True
+    if nxt in ".!" and (index + 1 == len(hostpart) or hostpart[index + 1] in _HARD_HOST_END or hostpart[index + 1].isspace()):
+        return True
+    # '|https://...' or similar joins another URL; '|word@host' is still password.
+    scheme = rest.find("://")
+    if scheme >= 0 and "@" not in rest[:scheme] and "/" not in rest[:scheme]:
+        return True
+    return False
+
+
 _LOG_SECRET = re.compile(
     r"(?:https?://)?hooks\.slack\.com/services/[A-Za-z0-9]+/[A-Za-z0-9]+/[A-Za-z0-9]+"
     r"|[\"']?\b(?:[\w-]*[_-])?(?:authorization|proxy-authorization|Bearer|token|password|api[_ -]?key|"
@@ -390,9 +396,6 @@ def _redact_url_credentials(text: str) -> str:
         while end < len(text) and not text[end].isspace():
             end += 1
         window = text[start:end]
-        next_scheme = window.find("://")
-        if next_scheme >= 0:
-            window = window[:next_scheme]
         at = _userinfo_end(window)
         if at is None:
             pos = start

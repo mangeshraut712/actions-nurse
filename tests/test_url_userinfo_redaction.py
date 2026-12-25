@@ -257,6 +257,41 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
                     self.assertNotIn(PASSWORD_ONE_AT, redacted)
                     self.assertEqual(redacted, expected)
 
+    def test_password_scheme_text_and_punctuation_stay_inside_userinfo(self) -> None:
+        cases = (
+            (
+                "https://user:p://ss@host.example.com/path",
+                "https://[redacted]@host.example.com/path",
+                "p://ss",
+            ),
+            (
+                "https://user:p@ss://word@host.example.com/path",
+                "https://[redacted]@host.example.com/path",
+                "ss://word",
+            ),
+            (
+                "https://user:p@ss|word@host.example.com/path",
+                "https://[redacted]@host.example.com/path",
+                "ss|word",
+            ),
+            (
+                "https://user:p@ss(word@host.example.com/path",
+                "https://[redacted]@host.example.com/path",
+                "ss(word",
+            ),
+            (
+                "https://user:p@ss!word@host.example.com/path",
+                "https://[redacted]@host.example.com/path",
+                "ss!word",
+            ),
+        )
+        for text, expected, secret in cases:
+            for surface, redact in self.surfaces():
+                with self.subTest(surface=surface, text=text):
+                    redacted = redact(text)
+                    self.assertNotIn(secret, redacted)
+                    self.assertEqual(redacted, expected)
+
 
 if __name__ == "__main__":
     unittest.main()
