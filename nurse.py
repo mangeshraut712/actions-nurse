@@ -371,7 +371,12 @@ def _inside_ipv6_brackets(window: str, index: int) -> bool:
 _DNS_TAILS = frozenset({
     "com", "org", "net", "edu", "gov", "mil", "int", "io", "co", "us", "uk",
     "de", "info", "biz", "dev", "app", "internal", "local", "localhost",
-    "test", "example", "invalid", "lan", "home", "corp", "arpa",
+    "test", "example", "invalid", "lan", "home", "corp", "arpa", "xyz",
+    "cloud", "ai", "me", "tv", "cc", "gg", "sh", "fm", "to", "ly", "tech",
+    "online", "site", "store", "blog", "pro", "live", "news", "world",
+    "email", "group", "network", "systems", "services", "digital", "agency",
+    "solutions", "company", "software", "tools", "zone", "club", "space",
+    "website", "host", "shop", "art", "design", "studio", "media", "video",
 })
 
 
@@ -395,16 +400,21 @@ def _looks_like_dns_host(left: str) -> bool:
         return False
     if left.count(".") >= 2:
         return True
-    return left.rsplit(".", 1)[-1].lower() in _DNS_TAILS
+    tail = left.rsplit(".", 1)[-1].lower()
+    return tail in _DNS_TAILS or (len(tail) == 2 and tail.isalpha())
 
 
 def _rest_has_at_host(rest: str) -> bool:
     """True when rest still contains an @ whose remainder can start a host."""
-    at = rest.find("@")
-    if at < 0:
-        return False
-    host = rest[at + 1 :]
-    return host == "" or (host[0] not in _HOST_STOP and not host[0].isspace())
+    search = 0
+    while True:
+        at = rest.find("@", search)
+        if at < 0:
+            return False
+        host = rest[at + 1 :]
+        if host == "" or (host[0] not in _HOST_STOP and not host[0].isspace()):
+            return True
+        search = at + 1
 
 
 def _port_digits_ended(after: str, port: int, left: str) -> bool:

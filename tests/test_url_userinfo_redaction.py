@@ -403,6 +403,11 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
             "https://db.example.com:5432)admin@example.com",
             "https://db.example.com:5432)admin@example.com/path",
             "https://db.example.com:5432]see@example.com/x",
+            "https://db.xyz:5432)admin@example.com",
+            "https://db.xyz:5432.admin@example.com",
+            "https://db.xyz:5432!admin@example.com",
+            "https://db.xyz:5432,admin@example.com",
+            "https://api.ai:5432),admin@example.com",
         ):
             self.assert_unchanged(text)
 
@@ -421,9 +426,11 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
             ("https://user:1.?secret@host.example.com/path", "1.?secret"),
             ("https://user:1),secret@host.example.com/path", "1),secret"),
             ("https://user:1).secret@host.example.com/path", "1).secret"),
+            ("https://user:1)p@/ss@host.example.com/path", "1)p@/ss"),
+            ("https://user:1.p@/ss@host.example.com/path", "1.p@/ss"),
         )
         for text, secret in cases:
-            kept = "https://[redacted]@" + text.split("@", 1)[1]
+            kept = "https://[redacted]@" + text.rsplit("@", 1)[1]
             self.assert_redacted(text, secret, kept=(kept,))
 
     def test_ported_host_comma_does_not_start_false_userinfo(self) -> None:
