@@ -256,13 +256,62 @@ def _hostpart_ok(hostpart: str) -> bool:
     return False
 
 
+def _inside_ipv6_brackets(window: str, index: int) -> bool:
+    """True when index sits inside an IPv6 host literal."""
+    return window[:index].count("[") > window[:index].count("]")
+
+
+def _left_looks_like_host(left: str) -> bool:
+    """True when text before a colon is a host, not a bare username."""
+    if not left or any(sep in left for sep in "/?#@"):
+        return False
+    if left[0] == "[":
+        close = left.find("]")
+        return close > 0 and close == len(left) - 1
+    if left.lower() == "localhost":
+        return True
+    return "." in left
+
+
+def _port_digits_ended(after: str, port: int, left: str) -> bool:
+    """True when digits after a colon are a port, not a password prefix."""
+    nxt = after[port] if port < len(after) else ""
+    if nxt == "" or nxt in "/?#|,;\"'" or nxt.isspace():
+        return True
+    rest = after[port + 1 :] if port < len(after) else ""
+    # A real host:port may be closed by ) ] } > or sentence punctuation.
+    # Keep digit passwords such as 1)pass or 1.pass on bare usernames.
+    if nxt in ")]}>":
+        if _left_looks_like_host(left):
+            # Dotted usernames such as user.name can look like a host. Keep
+            # userinfo when punctuation is followed by password@host/path.
+            at = rest.find("@")
+            if (
+                at > 0
+                and rest[0] not in ",;|\"')]}>/?#.!"
+                and "://" not in rest[:at]
+                and any(sep in rest[at + 1 :] for sep in "/?#")
+            ):
+                return False
+            return True
+        return rest == "" or rest[0] in ",;|\"')]}>/?#.!" or rest[0].isspace()
+    if nxt in ".!":
+        if rest == "" or rest[0] in _HARD_HOST_END or rest[0] in _SOFT_HOST_END or rest[0].isspace():
+            return True
+        return _left_looks_like_host(left)
+    return False
+
+
 def _userinfo_colon(window: str) -> int | None:
-    """Return the user:password colon, skipping scheme and port colons."""
+    """Return the user:password colon, skipping scheme, IPv6, and port colons."""
     start = 0
     while True:
         colon = window.find(":", start)
         if colon <= 0:
             return None
+        if _inside_ipv6_brackets(window, colon):
+            start = colon + 1
+            continue
         if window[colon : colon + 3] == "://":
             start = colon + 3
             continue
@@ -270,12 +319,8 @@ def _userinfo_colon(window: str) -> int | None:
         port = 0
         while port < len(after) and after[port].isdigit():
             port += 1
-        if port:
-            nxt = after[port] if port < len(after) else ""
-            # A port is digits followed by the end of the authority or a delimiter.
-            # Digits that continue into a password, such as 1password@host, stay userinfo.
-            if nxt == "" or nxt in "/?#|,;\"'" or nxt.isspace():
-                return None
+        if port and _port_digits_ended(after, port, window[:colon]):
+            return None
         if any(sep in window[:colon] for sep in "/?#"):
             return None
         return colon

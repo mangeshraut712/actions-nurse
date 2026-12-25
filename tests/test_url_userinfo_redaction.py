@@ -362,6 +362,49 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
                     "https://[redacted]@host.example.com|https://git@github.com/org/repo.git",
                 )
 
+    def test_ported_host_punctuation_does_not_start_false_userinfo(self) -> None:
+        for text in (
+            "https://db.example.com:5432),admin@example.com",
+            "(https://db.example.com:5432),admin@example.com",
+            "https://db.example.com:5432]admin@example.com",
+            "https://db.example.com:5432}admin@example.com",
+            "https://db.example.com:5432>admin@example.com",
+            "https://db.example.com:5432.admin@example.com",
+            "https://db.example.com:5432!admin@example.com",
+            "https://db:5432),admin@example.com",
+            "https://localhost:5432),admin@example.com",
+            "https://[::1]:5432),admin@example.com",
+            "https://[::1]/path,admin@example.com",
+            "https://db.example.com:5432),https://git@github.com/org/repo.git",
+        ):
+            self.assert_unchanged(text)
+
+    def test_digit_password_punctuation_is_still_redacted(self) -> None:
+        cases = (
+            ("https://user:1)pass@host.example.com/path", "1)pass"),
+            ("https://user.name:1)pass@host.example.com/path", "1)pass"),
+            ("https://user:1.pass@host.example.com/path", "1.pass"),
+            ("https://user:1!pass@host.example.com/path", "1!pass"),
+            ("https://user:5432@host.example.com/path", "5432"),
+        )
+        for text, secret in cases:
+            self.assert_redacted(
+                text,
+                secret,
+                kept=("https://[redacted]@host.example.com/path",),
+            )
+
+    def test_ported_credential_url_keeps_a_following_email(self) -> None:
+        text = f"https://user:{PASSWORD_PLAIN}@db.example.com:5432),admin@example.com"
+        for surface, redact in self.surfaces():
+            with self.subTest(surface=surface):
+                redacted = redact(text)
+                self.assertNotIn(PASSWORD_PLAIN, redacted)
+                self.assertEqual(
+                    redacted,
+                    "https://[redacted]@db.example.com:5432),admin@example.com",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
