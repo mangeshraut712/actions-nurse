@@ -292,6 +292,54 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
                     self.assertNotIn(secret, redacted)
                     self.assertEqual(redacted, expected)
 
+    def test_underscore_and_non_ascii_hosts_are_redacted(self) -> None:
+        cases = (
+            (
+                f"https://user:{PASSWORD_PLAIN}@my_service.internal/path",
+                "https://[redacted]@my_service.internal/path",
+            ),
+            (
+                f"https://user:{PASSWORD_PLAIN}@münchen.example/path",
+                "https://[redacted]@münchen.example/path",
+            ),
+        )
+        for text, expected in cases:
+            for surface, redact in self.surfaces():
+                with self.subTest(surface=surface, text=text):
+                    redacted = redact(text)
+                    self.assertNotIn(PASSWORD_PLAIN, redacted)
+                    self.assertEqual(redacted, expected)
+
+    def test_joined_urls_do_not_consume_an_earlier_host(self) -> None:
+        cases = (
+            (
+                f"https://db.example.com:5432|https://user:{PASSWORD_PLAIN}@host2/path",
+                "https://db.example.com:5432|https://[redacted]@host2/path",
+            ),
+            (
+                f"https://host.example|https://user:{PASSWORD_PLAIN}@host2/path",
+                "https://host.example|https://[redacted]@host2/path",
+            ),
+            (
+                f"https://host.example,https://user:{PASSWORD_PLAIN}@host2/path",
+                "https://host.example,https://[redacted]@host2/path",
+            ),
+        )
+        for text, expected in cases:
+            for surface, redact in self.surfaces():
+                with self.subTest(surface=surface, text=text):
+                    redacted = redact(text)
+                    self.assertNotIn(PASSWORD_PLAIN, redacted)
+                    self.assertEqual(redacted, expected)
+
+    def test_scheme_text_after_an_inner_at_does_not_end_userinfo(self) -> None:
+        text = "https://user:p@ss|https://word@host.example.com/path"
+        for surface, redact in self.surfaces():
+            with self.subTest(surface=surface):
+                redacted = redact(text)
+                self.assertNotIn("ss|https://word", redacted)
+                self.assertEqual(redacted, "https://[redacted]@host.example.com/path")
+
 
 if __name__ == "__main__":
     unittest.main()

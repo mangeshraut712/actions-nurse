@@ -204,9 +204,9 @@ _SECRET_VALUE = (
 # Password may contain '@'. After each '://', close userinfo at the first '@'
 # whose remainder starts with a host, including a truncated empty host.
 # Scan every scheme so a later credential URL on the same line is not skipped.
-_HOST_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~-")
 _HARD_HOST_END = frozenset("/?#")
 _SOFT_HOST_END = frozenset(",;\"')]}>")
+_HOST_STOP = _HARD_HOST_END | _SOFT_HOST_END | frozenset("@:|([<{!$&'*+,=")
 
 
 def _hostpart_ok(hostpart: str) -> bool:
@@ -220,7 +220,11 @@ def _hostpart_ok(hostpart: str) -> bool:
             return False
         index = close + 1
     else:
-        while index < len(hostpart) and hostpart[index] in _HOST_CHARS:
+        while (
+            index < len(hostpart)
+            and hostpart[index] not in _HOST_STOP
+            and not hostpart[index].isspace()
+        ):
             index += 1
         if index == 0:
             return False
@@ -239,11 +243,35 @@ def _hostpart_ok(hostpart: str) -> bool:
         return True
     if nxt in ".!" and (index + 1 == len(hostpart) or hostpart[index + 1] in _HARD_HOST_END or hostpart[index + 1].isspace()):
         return True
-    # '|https://...' or similar joins another URL; '|word@host' is still password.
-    scheme = rest.find("://")
-    if scheme >= 0 and "@" not in rest[:scheme] and "/" not in rest[:scheme]:
-        return True
+    # '|https://user:pass@host' joins another URL; '|https://word@host' is still password.
+    if nxt in "|," and "://" in rest:
+        joined = rest[1:]
+        scheme = joined.find("://")
+        if scheme > 0 and "@" not in joined[:scheme]:
+            after = joined[scheme + 3 :]
+            return _userinfo_colon(after) is not None or "@" not in after
     return False
+
+
+def _userinfo_colon(window: str) -> int | None:
+    """Return the user:password colon, skipping scheme and port colons."""
+    start = 0
+    while True:
+        colon = window.find(":", start)
+        if colon <= 0:
+            return None
+        if window[colon : colon + 3] == "://":
+            start = colon + 3
+            continue
+        after = window[colon + 1 :]
+        port = 0
+        while port < len(after) and after[port].isdigit():
+            port += 1
+        if port and (port == len(after) or after[port] != "@"):
+            return None
+        if any(sep in window[:colon] for sep in "/?#"):
+            return None
+        return colon
 
 
 _LOG_SECRET = re.compile(
@@ -272,17 +300,24 @@ _CAMEL_SECRET = re.compile(
 
 def _userinfo_end(window: str) -> int | None:
     """Return the '@' index that ends user:password, or None."""
-    colon = window.find(":")
-    if colon <= 0 or any(sep in window[:colon] for sep in "/?#"):
+    colon = _userinfo_colon(window)
+    if colon is None:
         return None
     search_from = colon + 1
+    next_scheme = window.find("://", search_from)
+    chosen = None
     while True:
         at = window.find("@", search_from)
         if at < 0:
-            return None
+            return chosen
+        # Prefer an @ before a later scheme; keep scanning if the password itself contains ://.
+        if next_scheme >= 0 and at > next_scheme and chosen is not None:
+            return chosen
         hostpart = window[at + 1 :]
         if window[colon + 1 : at] and _hostpart_ok(hostpart):
-            return at
+            chosen = at
+            if next_scheme < 0 or at < next_scheme:
+                return at
         search_from = at + 1
 
 
