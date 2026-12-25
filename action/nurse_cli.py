@@ -252,8 +252,19 @@ def _hostpart_ok(hostpart: str) -> bool:
             if _userinfo_colon(after) is not None or "@" not in after:
                 return True
             # Username-only joins such as git@github.com are real URLs when this host is a name.
-            return "." in hostpart[:index] or "_" in hostpart[:index] or "-" in hostpart[:index]
+            return _join_host_name(hostpart[:index])
     return False
+
+
+def _join_host_name(host: str) -> bool:
+    """True when a host is specific enough to end before a username-only URL."""
+    if not host:
+        return False
+    if host[0] == "[":
+        return "]" in host
+    if host.lower() == "localhost":
+        return True
+    return "." in host or "_" in host or "-" in host
 
 
 def _inside_ipv6_brackets(window: str, index: int) -> bool:
@@ -276,9 +287,16 @@ def _left_looks_like_host(left: str) -> bool:
 def _port_digits_ended(after: str, port: int, left: str) -> bool:
     """True when digits after a colon are a port, not a password prefix."""
     nxt = after[port] if port < len(after) else ""
-    if nxt == "" or nxt in "/?#|,;\"'" or nxt.isspace():
+    if nxt == "" or nxt in "/?#|\"'" or nxt.isspace():
         return True
     rest = after[port + 1 :] if port < len(after) else ""
+    # A comma or semicolon ends a port before a joined URL or a named host.
+    # user:123,456@host keeps the comma inside the password.
+    if nxt in ",;":
+        scheme = rest.find("://")
+        if scheme > 0 and "@" not in rest[:scheme] and not any(sep in rest[:scheme] for sep in "/?#"):
+            return True
+        return _left_looks_like_host(left)
     # A real host:port may be closed by ) ] } > or sentence punctuation.
     # Keep digit passwords such as 1)pass or 1.pass on bare usernames.
     if nxt in ")]}>":

@@ -349,18 +349,35 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
                 self.assertEqual(redacted, "https://[redacted]@host.example.com/path")
 
     def test_joined_username_only_url_keeps_the_first_host(self) -> None:
-        text = (
-            f"https://user:{PASSWORD_PLAIN}@host.example.com|"
-            "https://git@github.com/org/repo.git"
+        cases = (
+            (
+                (
+                    f"https://user:{PASSWORD_PLAIN}@host.example.com|"
+                    "https://git@github.com/org/repo.git"
+                ),
+                "https://[redacted]@host.example.com|https://git@github.com/org/repo.git",
+            ),
+            (
+                (
+                    f"https://user:{PASSWORD_PLAIN}@localhost|"
+                    "https://git@github.com/org/repo.git"
+                ),
+                "https://[redacted]@localhost|https://git@github.com/org/repo.git",
+            ),
+            (
+                (
+                    f"https://user:{PASSWORD_PLAIN}@[::1]|"
+                    "https://git@github.com/org/repo.git"
+                ),
+                "https://[redacted]@[::1]|https://git@github.com/org/repo.git",
+            ),
         )
-        for surface, redact in self.surfaces():
-            with self.subTest(surface=surface):
-                redacted = redact(text)
-                self.assertNotIn(PASSWORD_PLAIN, redacted)
-                self.assertEqual(
-                    redacted,
-                    "https://[redacted]@host.example.com|https://git@github.com/org/repo.git",
-                )
+        for text, expected in cases:
+            for surface, redact in self.surfaces():
+                with self.subTest(surface=surface, text=text):
+                    redacted = redact(text)
+                    self.assertNotIn(PASSWORD_PLAIN, redacted)
+                    self.assertEqual(redacted, expected)
 
     def test_ported_host_punctuation_does_not_start_false_userinfo(self) -> None:
         for text in (
@@ -386,6 +403,8 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
             ("https://user:1.pass@host.example.com/path", "1.pass"),
             ("https://user:1!pass@host.example.com/path", "1!pass"),
             ("https://user:5432@host.example.com/path", "5432"),
+            ("https://user:123,456@host.example.com/path", "123,456"),
+            ("https://user:123;456@host.example.com/path", "123;456"),
         )
         for text, secret in cases:
             self.assert_redacted(
@@ -393,6 +412,23 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
                 secret,
                 kept=("https://[redacted]@host.example.com/path",),
             )
+
+    def test_ported_host_comma_does_not_start_false_userinfo(self) -> None:
+        for text in (
+            "https://db.example.com:5432,admin@example.com",
+            "https://db.example.com:5432,https://user:s3cret@host2/path",
+        ):
+            for surface, redact in self.surfaces():
+                with self.subTest(surface=surface, text=text):
+                    redacted = redact(text)
+                    if "s3cret" in text:
+                        self.assertNotIn("s3cret", redacted)
+                        self.assertEqual(
+                            redacted,
+                            "https://db.example.com:5432,https://[redacted]@host2/path",
+                        )
+                    else:
+                        self.assertEqual(redacted, text)
 
     def test_ported_credential_url_keeps_a_following_email(self) -> None:
         text = f"https://user:{PASSWORD_PLAIN}@db.example.com:5432),admin@example.com"
