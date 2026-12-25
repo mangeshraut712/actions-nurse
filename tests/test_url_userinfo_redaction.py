@@ -197,6 +197,66 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
                     self.assertNotIn(PASSWORD_ONE_AT, redacted)
                     self.assertEqual(redacted, expected)
 
+    def test_ported_host_before_sentence_punctuation_is_redacted(self) -> None:
+        cases = (
+            (
+                f"connect https://user:{PASSWORD_PLAIN}@db.example.com:5432.",
+                "connect https://[redacted]@db.example.com:5432.",
+            ),
+            (
+                f"connect https://user:{PASSWORD_ONE_AT}@db.example.com:5432!",
+                "connect https://[redacted]@db.example.com:5432!",
+            ),
+        )
+        for text, expected in cases:
+            for surface, redact in self.surfaces():
+                with self.subTest(surface=surface, text=text):
+                    redacted = redact(text)
+                    self.assertNotIn(PASSWORD_PLAIN, redacted)
+                    self.assertNotIn(PASSWORD_ONE_AT, redacted)
+                    self.assertEqual(redacted, expected)
+
+    def test_adjacent_credential_urls_are_all_redacted(self) -> None:
+        cases = (
+            (
+                f"https://user:{PASSWORD_PLAIN}@host1,https://other:{PASSWORD_ONE_AT}@host2/path",
+                "https://[redacted]@host1,https://[redacted]@host2/path",
+            ),
+            (
+                f"https://user:{PASSWORD_PLAIN}@host1|https://other:{PASSWORD_PLAIN}@host2/path",
+                "https://[redacted]@host1|https://[redacted]@host2/path",
+            ),
+            (
+                f'"https://user:{PASSWORD_PLAIN}@host1","https://other:{PASSWORD_PLAIN}@host2/path"',
+                '"https://[redacted]@host1","https://[redacted]@host2/path"',
+            ),
+            (
+                f"https://example.com/path?next=https://user:{PASSWORD_PLAIN}@host2/x",
+                "https://example.com/path?next=https://[redacted]@host2/x",
+            ),
+        )
+        for text, expected in cases:
+            for surface, redact in self.surfaces():
+                with self.subTest(surface=surface, text=text):
+                    redacted = redact(text)
+                    self.assertNotIn(PASSWORD_PLAIN, redacted)
+                    self.assertNotIn(PASSWORD_ONE_AT, redacted)
+                    self.assertNotIn("ssword", redacted)
+                    self.assertEqual(redacted, expected)
+
+    def test_truncated_userinfo_url_still_redacts_the_password(self) -> None:
+        cases = (
+            (f"https://user:{PASSWORD_PLAIN}@", "https://[redacted]@"),
+            (f"clipped https://user:{PASSWORD_ONE_AT}@", "clipped https://[redacted]@"),
+        )
+        for text, expected in cases:
+            for surface, redact in self.surfaces():
+                with self.subTest(surface=surface, text=text):
+                    redacted = redact(text)
+                    self.assertNotIn(PASSWORD_PLAIN, redacted)
+                    self.assertNotIn(PASSWORD_ONE_AT, redacted)
+                    self.assertEqual(redacted, expected)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -201,14 +201,45 @@ _SECRET_VALUE = (
     r"(?:\"(?:\\(?:[\s\S]|$)|[^\"\\])*(?:\"|$)|"
     r"'(?:\\(?:[\s\S]|$)|[^'\\])*(?:'|$)|[^\s,;\"']+)"
 )
-# Password may contain '@'. Take the first '@' whose remainder starts with a
-# host so later '@' in the password stay inside userinfo. Stop the URL token at
-# whitespace; '/', '?', '#', quotes, and prose punctuation end the host.
-_URL_REST = re.compile(r"(://)([^\s]+)")
-_URL_HOSTPART = re.compile(
-    r"^(?:\[[^\]\s]+\]|[^\s/?#@,;\"'<>\[\]:]+)(?::\d+)?"
-    r"(?:$|[/?#,;\"'<>)\]])"
-)
+# Password may contain '@'. After each '://', close userinfo at the first '@'
+# whose remainder starts with a host, including a truncated empty host.
+# Scan every scheme so a later credential URL on the same line is not skipped.
+_HOST_DELIMS = frozenset("/?# ,;|\"'<>()[]!")
+
+
+def _hostpart_ok(hostpart: str) -> bool:
+    """True when text after '@' is empty or starts with a host, not more password."""
+    if hostpart == "":
+        return True
+    index = 0
+    if hostpart[0] == "[":
+        close = hostpart.find("]")
+        if close < 0:
+            return False
+        index = close + 1
+    else:
+        if hostpart[0] in _HOST_DELIMS or hostpart[0] in "@:":
+            return False
+        while (
+            index < len(hostpart)
+            and hostpart[index] not in _HOST_DELIMS
+            and hostpart[index] not in "@:"
+            and not hostpart[index].isspace()
+        ):
+            index += 1
+        if index == 0:
+            return False
+    if index < len(hostpart) and hostpart[index] == ":":
+        port = index + 1
+        if port >= len(hostpart) or not hostpart[port].isdigit():
+            return False
+        while port < len(hostpart) and hostpart[port].isdigit():
+            port += 1
+        index = port
+    if index == len(hostpart):
+        return True
+    nxt = hostpart[index]
+    return nxt != "@" and (nxt in _HOST_DELIMS or nxt in ".!" or nxt.isspace() or not nxt.isalnum())
 _LOG_SECRET = re.compile(
     r"(?:https?://)?hooks\.slack\.com/services/[A-Za-z0-9]+/[A-Za-z0-9]+/[A-Za-z0-9]+"
     r"|[\"']?\b(?:[\w-]*[_-])?(?:authorization|proxy-authorization|Bearer|token|password|api[_ -]?key|"
@@ -233,25 +264,51 @@ _CAMEL_SECRET = re.compile(
 )
 
 
-def _redact_url_userinfo(match: re.Match[str]) -> str:
-    """Redact user:password before the host, including passwords that contain '@'."""
-    scheme, rest = match.group(1), match.group(2)
-    colon = rest.find(":")
-    if colon <= 0 or any(sep in rest[:colon] for sep in "/?#"):
-        return match.group(0)
+def _userinfo_end(window: str) -> int | None:
+    """Return the '@' index that ends user:password, or None."""
+    colon = window.find(":")
+    if colon <= 0 or any(sep in window[:colon] for sep in "/?#"):
+        return None
     search_from = colon + 1
     while True:
-        at = rest.find("@", search_from)
+        at = window.find("@", search_from)
         if at < 0:
-            return match.group(0)
-        if rest[colon + 1 : at] and _URL_HOSTPART.match(rest[at + 1 :]):
-            return f"{scheme}[redacted]@{rest[at + 1 :]}"
+            return None
+        hostpart = window[at + 1 :]
+        if window[colon + 1 : at] and _hostpart_ok(hostpart):
+            return at
         search_from = at + 1
+
+
+def _redact_url_credentials(text: str) -> str:
+    """Redact URL userinfo, including later credential URLs in the same span."""
+    out: list[str] = []
+    pos = 0
+    while True:
+        idx = text.find("://", pos)
+        if idx < 0:
+            out.append(text[pos:])
+            return "".join(out)
+        out.append(text[pos : idx + 3])
+        start = idx + 3
+        end = start
+        while end < len(text) and not text[end].isspace():
+            end += 1
+        window = text[start:end]
+        next_scheme = window.find("://")
+        if next_scheme >= 0:
+            window = window[:next_scheme]
+        at = _userinfo_end(window)
+        if at is None:
+            pos = start
+            continue
+        out.append("[redacted]@")
+        pos = start + at + 1
 
 
 def redact_secrets(value: object) -> str:
     """Replace credential-shaped text before it is displayed or forwarded."""
-    text = _URL_REST.sub(_redact_url_userinfo, str(value or ""))
+    text = _redact_url_credentials(str(value or ""))
     text = _LOG_SECRET.sub("[redacted]", text)
     return _CAMEL_SECRET.sub("[redacted]", text)
 
