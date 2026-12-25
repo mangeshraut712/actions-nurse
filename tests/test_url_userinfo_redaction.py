@@ -149,6 +149,54 @@ class UrlUserinfoRedactionTests(unittest.TestCase):
     def test_username_only_url_without_password_is_unchanged(self) -> None:
         self.assert_unchanged("https://git@github.com/org/repo.git")
 
+    def test_password_punctuation_before_the_host_at_is_redacted(self) -> None:
+        cases = (
+            ("https://user:p?ss@host.example.com/path", "p?ss"),
+            ("https://user:p#ss@host.example.com/path", "p#ss"),
+            ('https://user:p"ss@host.example.com/path', 'p"ss'),
+            ("https://user:p'ss@host.example.com/path", "p'ss"),
+        )
+        for text, secret in cases:
+            self.assert_redacted(
+                text,
+                secret,
+                kept=("https://[redacted]@host.example.com/path",),
+            )
+
+    def test_query_at_sign_after_the_host_is_not_treated_as_userinfo(self) -> None:
+        text = f"https://user:{PASSWORD_ONE_AT}@host.example.com?email=a@b.com"
+        for surface, redact in self.surfaces():
+            with self.subTest(surface=surface):
+                redacted = redact(text)
+                self.assertNotIn(PASSWORD_ONE_AT, redacted)
+                self.assertEqual(
+                    redacted,
+                    "https://[redacted]@host.example.com?email=a@b.com",
+                )
+
+    def test_pathless_url_does_not_swallow_a_following_email(self) -> None:
+        cases = (
+            (
+                f"https://user:{PASSWORD_PLAIN}@host,see@example.com",
+                "https://[redacted]@host,see@example.com",
+            ),
+            (
+                f"https://user:{PASSWORD_ONE_AT}@host,see@example.com",
+                "https://[redacted]@host,see@example.com",
+            ),
+            (
+                f"https://user:{PASSWORD_PLAIN}@host;see@example.com",
+                "https://[redacted]@host;see@example.com",
+            ),
+        )
+        for text, expected in cases:
+            for surface, redact in self.surfaces():
+                with self.subTest(surface=surface, text=text):
+                    redacted = redact(text)
+                    self.assertNotIn(PASSWORD_PLAIN, redacted)
+                    self.assertNotIn(PASSWORD_ONE_AT, redacted)
+                    self.assertEqual(redacted, expected)
+
 
 if __name__ == "__main__":
     unittest.main()

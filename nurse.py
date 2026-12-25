@@ -296,11 +296,14 @@ _SECRET_VALUE = (
     r"(?:\"(?:\\(?:[\s\S]|$)|[^\"\\])*(?:\"|$)|"
     r"'(?:\\(?:[\s\S]|$)|[^'\\])*(?:'|$)|[^\s,;\"']+)"
 )
-# Password may contain '@'. Match user:password through the last '@' in the
-# authority so the remainder of the password is not left beside the host.
-# Stop at whitespace, quotes, or '/', '?', '#' so a later URL or prose on the
-# same line is not swallowed.
-_URL_USERINFO = re.compile(r"(://)[^/\s:?#\"']+:[^/\s/?#\"']+@")
+# Password may contain '@'. Take the first '@' whose remainder starts with a
+# host so later '@' in the password stay inside userinfo. Stop the URL token at
+# whitespace; '/', '?', '#', quotes, and prose punctuation end the host.
+_URL_REST = re.compile(r"(://)([^\s]+)")
+_URL_HOSTPART = re.compile(
+    r"^(?:\[[^\]\s]+\]|[^\s/?#@,;\"'<>\[\]:]+)(?::\d+)?"
+    r"(?:$|[/?#,;\"'<>)\]])"
+)
 _LOG_SECRET = re.compile(
     r"(?:https?://)?hooks\.slack\.com/services/[A-Za-z0-9]+/[A-Za-z0-9]+/[A-Za-z0-9]+"
     r"|[\"']?\b(?:[\w-]*[_-])?(?:authorization|proxy-authorization|Bearer|token|password|api[_ -]?key|"
@@ -325,9 +328,25 @@ _CAMEL_SECRET = re.compile(
 )
 
 
+def _redact_url_userinfo(match: re.Match[str]) -> str:
+    """Redact user:password before the host, including passwords that contain '@'."""
+    scheme, rest = match.group(1), match.group(2)
+    colon = rest.find(":")
+    if colon <= 0 or any(sep in rest[:colon] for sep in "/?#"):
+        return match.group(0)
+    search_from = colon + 1
+    while True:
+        at = rest.find("@", search_from)
+        if at < 0:
+            return match.group(0)
+        if rest[colon + 1 : at] and _URL_HOSTPART.match(rest[at + 1 :]):
+            return f"{scheme}[redacted]@{rest[at + 1 :]}"
+        search_from = at + 1
+
+
 def redact_secrets(value: Any) -> str:
     """Replace credential-shaped text before it is displayed or forwarded."""
-    text = _URL_USERINFO.sub(r"\1[redacted]@", str(value or ""))
+    text = _URL_REST.sub(_redact_url_userinfo, str(value or ""))
     text = _LOG_SECRET.sub("[redacted]", text)
     return _CAMEL_SECRET.sub("[redacted]", text)
 
