@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 
+from nurse import with_failed_test_selector as app_selector
 from action.nurse_cli import rule_triage, with_failed_test_selector
 
 
@@ -62,6 +63,104 @@ class FailedTestSelectorTests(unittest.TestCase):
             "FAILED tests/test_new.py::test_new\n"
         )
         self.assertEqual(selector(log), ["pytest -q tests/test_new.py::test_new"])
+
+    def test_summary_words_in_failure_reason_do_not_skip_first_failure(self) -> None:
+        log = (
+            "FAILED tests/test_old.py::test_old\n"
+            "ci\tunit\t2026-01-02T03:04:05Z ==== short test summary info ====\n"
+            "FAILED tests/test_log.py::test_first - expected short test summary info\n"
+            "FAILED tests/test_log.py::test_second - assert False\n"
+        )
+        expected = ["pytest -q tests/test_log.py::test_first"]
+        self.assertEqual(selector(log), expected)
+        self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
+    def test_summary_and_failures_share_the_same_optional_log_prefix(self) -> None:
+        for prefix in ("ci\tunit\t", "ci\tunit\t2026-01-02T03:04:05Z ", ""):
+            for heading in ("short test summary info", "==== short test summary info ===="):
+                with self.subTest(prefix=prefix, heading=heading):
+                    log = (
+                        f"{prefix}FAILED tests/test_old.py::test_old\n"
+                        f"{prefix}{heading}\n"
+                        f"{prefix}FAILED tests/test_log.py::test_first - short test summary info\n"
+                        f"{prefix}FAILED tests/test_log.py::test_second\n"
+                    )
+                    expected = ["pytest -q tests/test_log.py::test_first"]
+                    self.assertEqual(selector(log), expected)
+                    self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
+    def test_tabbed_failure_reason_is_not_a_prefixed_heading(self) -> None:
+        log = (
+            "FAILED tests/test_log.py::test_first - expected\tmessage\tshort test summary info\n"
+            "FAILED tests/test_log.py::test_second\n"
+        )
+        expected = ["pytest -q tests/test_log.py::test_first"]
+        self.assertEqual(selector(log), expected)
+        self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
+    def test_tabbed_messages_cannot_start_a_new_summary(self) -> None:
+        for message in (
+            "ERROR tests/test_api.py::test_setup - expected",
+            "E   AssertionError: expected",
+            "FAILED tests/test_log.py::test_case[a b] - expected",
+            "captured output",
+        ):
+            with self.subTest(message=message):
+                log = (
+                    "==== short test summary info ====\n"
+                    "FAILED tests/test_log.py::test_first\n"
+                    f"{message}\tdetails\tshort test summary info\n"
+                    "FAILED tests/test_log.py::test_second\n"
+                )
+                expected = ["pytest -q tests/test_log.py::test_first"]
+                self.assertEqual(selector(log), expected)
+                self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
+    def test_last_prefixed_summary_can_start_with_an_error(self) -> None:
+        log = (
+            "ci\tunit\tshort test summary info\n"
+            "ci\tunit\tFAILED tests/test_old.py::test_old\n"
+            "ci\tintegration\t==== short test summary info ====\n"
+            "ci\tintegration\tERROR tests/test_api.py::test_setup\n"
+            "ci\tunit\tFAILED tests/test_old.py::test_other\n"
+            "ci\tintegration\tFAILED tests/test_api.py::test_new\n"
+        )
+        expected = ["pytest -q tests/test_api.py::test_new"]
+        self.assertEqual(selector(log), expected)
+        self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
+    def test_interleaved_step_between_heading_and_first_row(self) -> None:
+        log = (
+            "ci\ta\tFAILED old.py::old\n"
+            "ci\tb\t==== short test summary info ====\n"
+            "ci\ta\trunning\n"
+            "ci\tb\tFAILED new.py::new\n"
+        )
+        expected = ["pytest -q new.py::new"]
+        self.assertEqual(selector(log), expected)
+        self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
+    def test_plain_failure_precedes_later_rows_from_the_heading_step(self) -> None:
+        for timestamp in ("", "2026-01-02T03:04:06Z "):
+            for later in ("FAILED later.py::test_later", "ERROR later.py::test_setup"):
+                with self.subTest(timestamp=timestamp, later=later):
+                    log = (
+                        "ci\tunit\t2026-01-02T03:04:05Z ==== short test summary info ====\n"
+                        "ci\tother\tFAILED other.py::test_other\n"
+                        f"{timestamp}FAILED first.py::test_first - expected\tvalue\tFAILED fake.py::tail\n"
+                        f"ci\tunit\t{later}\n"
+                    )
+                    expected = ["pytest -q first.py::test_first"]
+                    self.assertEqual(selector(log), expected)
+                    self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
+    def test_timestamped_heading_does_not_adopt_another_steps_failure(self) -> None:
+        log = (
+            "ci\tunit\t2026-01-02T03:04:05Z ==== short test summary info ====\n"
+            "ci\tother\tFAILED other.py::test_other\n"
+        )
+        self.assertEqual(selector(log), ["pytest -q"])
+        self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], ["pytest -q"])
 
     def test_missing_summary_header_falls_back_to_the_whole_log(self) -> None:
         self.assertEqual(

@@ -167,8 +167,23 @@ RULES = [
 # The node id is limited to characters that cannot change a shell command, and indented
 # assertion text (for example "E   FAILED ...") does not match. Doctest files use the
 # same `path.ext::name` shape as `.py` tests, so the selector is not limited to `.py`.
+_PYTEST_JOB_STEP = r"[^\t\n]*\t[^\t\n]*\t"
+_PYTEST_TIMESTAMP = r"\d{4}-\d\d-\d\dT[\d:.]+Z "
+# Prefer a plain (optionally timestamped) FAILED row before considering a job
+# prefix. Tabs can also occur in the failure reason.
+_PYTEST_LINE_PREFIX = rf"^(?P<prefix>{_PYTEST_JOB_STEP})??(?:{_PYTEST_TIMESTAMP})?"
+_PYTEST_SUMMARY = re.compile(
+    rf"^(?P<prefix>{_PYTEST_JOB_STEP})?(?P<timestamp>{_PYTEST_TIMESTAMP})?"
+    + r"[ \t]*(?:short test summary info|=+[ \t]*short test summary info[ \t]*=+)[ \t]*$",
+    re.M,
+)
+_PYTEST_SUMMARY_ROW = re.compile(
+    rf"^(?P<prefix>{_PYTEST_JOB_STEP})(?:{_PYTEST_TIMESTAMP})?"
+    r"(?:FAILED|ERROR|PASSED|SKIPPED|XFAIL|XPASS|RERUN)\b",
+    re.M,
+)
 PYTEST_FAILED_NODE = re.compile(
-    r"^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?FAILED ([\w./-]{1,100}\.[A-Za-z][A-Za-z0-9]{0,9}::[\w.:\[\]-]{1,80})(?: - .*)?$",
+    _PYTEST_LINE_PREFIX + r"FAILED (?P<node>[\w./-]{1,100}\.[A-Za-z][A-Za-z0-9]{0,9}::[\w.:\[\]-]{1,80})(?: - .*)?$",
     re.M,
 )
 
@@ -182,11 +197,35 @@ def with_failed_test_selector(payload: dict, log: str) -> dict:
     if payload.get("fix_commands") != ["pytest -q"]:
         return payload
     log = normalize_log_text(log)
-    marker = log.rfind("short test summary info")
-    match = PYTEST_FAILED_NODE.search(log, marker if marker != -1 else 0)
+    # Tabbed messages can look like job and step fields. Index summary rows
+    # once so interleaved output cannot hide a matching row further down.
+    last_row = {
+        row.group("prefix"): row.start() for row in _PYTEST_SUMMARY_ROW.finditer(log)
+    }
+    marker = 0
+    required_prefix = ""
+    for heading in _PYTEST_SUMMARY.finditer(log):
+        if PYTEST_FAILED_NODE.match(log, heading.start()):
+            continue
+        prefix = heading.group("prefix") or ""
+        if (
+            prefix.strip()
+            and not heading.group("timestamp")
+            and last_row.get(prefix, -1) < heading.end()
+        ):
+            continue
+        marker = heading.end()
+        required_prefix = prefix if prefix.strip() else ""
+    match = next(
+        (
+            row for row in PYTEST_FAILED_NODE.finditer(log, marker)
+            if not required_prefix or row.group("prefix") in (None, required_prefix)
+        ),
+        None,
+    )
     if not match:
         return payload
-    node = match.group(1)
+    node = match.group("node")
     # A redacted selector would no longer identify the failed test.
     if redact_secrets(node) != node:
         return payload
