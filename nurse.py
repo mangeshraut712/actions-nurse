@@ -730,7 +730,9 @@ def result_from_data(data: dict[str, Any], *, engine: str, model: str = "", patt
 # same `path.ext::name` shape as `.py` tests, so the selector is not limited to `.py`.
 _PYTEST_JOB_STEP = r"[^\t\n]*\t[^\t\n]*\t"
 _PYTEST_TIMESTAMP = r"\d{4}-\d\d-\d\dT[\d:.]+Z "
-_PYTEST_LINE_PREFIX = rf"^(?:{_PYTEST_JOB_STEP})?(?:{_PYTEST_TIMESTAMP})?"
+# Prefer a plain (optionally timestamped) FAILED row before considering a job
+# prefix. Tabs can also occur in the failure reason.
+_PYTEST_LINE_PREFIX = rf"^(?P<prefix>{_PYTEST_JOB_STEP})??(?:{_PYTEST_TIMESTAMP})?"
 _PYTEST_SUMMARY = re.compile(
     rf"^(?P<prefix>{_PYTEST_JOB_STEP})?(?P<timestamp>{_PYTEST_TIMESTAMP})?"
     + r"[ \t]*(?:short test summary info|=+[ \t]*short test summary info[ \t]*=+)[ \t]*$",
@@ -742,7 +744,7 @@ _PYTEST_SUMMARY_ROW = re.compile(
     re.M,
 )
 PYTEST_FAILED_NODE = re.compile(
-    _PYTEST_LINE_PREFIX + r"FAILED ([\w./-]{1,100}\.[A-Za-z][A-Za-z0-9]{0,9}::[\w.:\[\]-]{1,80})(?: - .*)?$",
+    _PYTEST_LINE_PREFIX + r"FAILED (?P<node>[\w./-]{1,100}\.[A-Za-z][A-Za-z0-9]{0,9}::[\w.:\[\]-]{1,80})(?: - .*)?$",
     re.M,
 )
 
@@ -767,23 +769,24 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
         if PYTEST_FAILED_NODE.match(log, heading.start()):
             continue
         prefix = heading.group("prefix") or ""
-        if prefix.strip() and last_row.get(prefix, -1) < heading.end():
-            if not heading.group("timestamp"):
-                continue
-            # Timestamped headers may also precede plain, copied pytest output.
-            prefix = ""
+        if (
+            prefix.strip()
+            and not heading.group("timestamp")
+            and last_row.get(prefix, -1) < heading.end()
+        ):
+            continue
         marker = heading.end()
         required_prefix = prefix if prefix.strip() else ""
     match = next(
         (
             row for row in PYTEST_FAILED_NODE.finditer(log, marker)
-            if log.startswith(required_prefix, row.start())
+            if not required_prefix or row.group("prefix") in (None, required_prefix)
         ),
         None,
     )
     if not match:
         return payload
-    node = match.group(1)
+    node = match.group("node")
     # A redacted selector would no longer identify the failed test.
     if redact_secrets(node) != node:
         return payload

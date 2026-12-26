@@ -140,6 +140,28 @@ class FailedTestSelectorTests(unittest.TestCase):
         self.assertEqual(selector(log), expected)
         self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
 
+    def test_plain_failure_precedes_later_rows_from_the_heading_step(self) -> None:
+        for timestamp in ("", "2026-01-02T03:04:06Z "):
+            for later in ("FAILED later.py::test_later", "ERROR later.py::test_setup"):
+                with self.subTest(timestamp=timestamp, later=later):
+                    log = (
+                        "ci\tunit\t2026-01-02T03:04:05Z ==== short test summary info ====\n"
+                        "ci\tother\tFAILED other.py::test_other\n"
+                        f"{timestamp}FAILED first.py::test_first - expected\tvalue\tFAILED fake.py::tail\n"
+                        f"ci\tunit\t{later}\n"
+                    )
+                    expected = ["pytest -q first.py::test_first"]
+                    self.assertEqual(selector(log), expected)
+                    self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
+    def test_timestamped_heading_does_not_adopt_another_steps_failure(self) -> None:
+        log = (
+            "ci\tunit\t2026-01-02T03:04:05Z ==== short test summary info ====\n"
+            "ci\tother\tFAILED other.py::test_other\n"
+        )
+        self.assertEqual(selector(log), ["pytest -q"])
+        self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], ["pytest -q"])
+
     def test_missing_summary_header_falls_back_to_the_whole_log(self) -> None:
         self.assertEqual(
             selector("FAILED tests/test_api.py::test_triage\n"),
