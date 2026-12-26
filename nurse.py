@@ -728,8 +728,14 @@ def result_from_data(data: dict[str, Any], *, engine: str, model: str = "", patt
 # The node id is limited to characters that cannot change a shell command, and indented
 # assertion text (for example "E   FAILED ...") does not match. Doctest files use the
 # same `path.ext::name` shape as `.py` tests, so the selector is not limited to `.py`.
+_PYTEST_LINE_PREFIX = r"^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?"
+_PYTEST_SUMMARY = re.compile(
+    _PYTEST_LINE_PREFIX
+    + r"[ \t]*(?:short test summary info|=+[ \t]*short test summary info[ \t]*=+)[ \t]*$",
+    re.M,
+)
 PYTEST_FAILED_NODE = re.compile(
-    r"^(?:[^\t\n]*\t[^\t\n]*\t)?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?FAILED ([\w./-]{1,100}\.[A-Za-z][A-Za-z0-9]{0,9}::[\w.:\[\]-]{1,80})(?: - .*)?$",
+    _PYTEST_LINE_PREFIX + r"FAILED ([\w./-]{1,100}\.[A-Za-z][A-Za-z0-9]{0,9}::[\w.:\[\]-]{1,80})(?: - .*)?$",
     re.M,
 )
 
@@ -745,13 +751,10 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
     log = normalize_log_text(log)
     # A failure reason may itself quote the summary title.
     marker = 0
-    offset = 0
-    for line in log.splitlines(keepends=True):
-        offset += len(line)
-        if "short test summary info" in line:
-            text = _line_payload(line).strip()
-            if (_pytest_banner_title(text) or text) == "short test summary info":
-                marker = offset
+    for heading in _PYTEST_SUMMARY.finditer(log):
+        # Tabs in a failure message can resemble the optional job and step fields.
+        if not PYTEST_FAILED_NODE.match(log, heading.start()):
+            marker = heading.end()
     match = PYTEST_FAILED_NODE.search(log, marker)
     if not match:
         return payload

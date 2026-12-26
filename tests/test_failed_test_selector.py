@@ -75,6 +75,29 @@ class FailedTestSelectorTests(unittest.TestCase):
         self.assertEqual(selector(log), expected)
         self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
 
+    def test_summary_and_failures_share_the_same_optional_log_prefix(self) -> None:
+        for prefix in ("ci\tunit\t", "ci\tunit\t2026-01-02T03:04:05Z ", ""):
+            for heading in ("short test summary info", "==== short test summary info ===="):
+                with self.subTest(prefix=prefix, heading=heading):
+                    log = (
+                        f"{prefix}FAILED tests/test_old.py::test_old\n"
+                        f"{prefix}{heading}\n"
+                        f"{prefix}FAILED tests/test_log.py::test_first - short test summary info\n"
+                        f"{prefix}FAILED tests/test_log.py::test_second\n"
+                    )
+                    expected = ["pytest -q tests/test_log.py::test_first"]
+                    self.assertEqual(selector(log), expected)
+                    self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
+    def test_tabbed_failure_reason_is_not_a_prefixed_heading(self) -> None:
+        log = (
+            "FAILED tests/test_log.py::test_first - expected\tmessage\tshort test summary info\n"
+            "FAILED tests/test_log.py::test_second\n"
+        )
+        expected = ["pytest -q tests/test_log.py::test_first"]
+        self.assertEqual(selector(log), expected)
+        self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
     def test_missing_summary_header_falls_back_to_the_whole_log(self) -> None:
         self.assertEqual(
             selector("FAILED tests/test_api.py::test_triage\n"),
