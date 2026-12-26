@@ -13,7 +13,12 @@ test('packed skill works without the original checkout or a registry', t => {
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const env = { PATH: process.env.PATH, HOME: cwd, npm_config_offline: 'true' };
   const exec = (cmd, args) => execFileSync(cmd, args, { cwd, env, encoding: 'utf8', stdio: 'pipe' });
-  const [pack] = JSON.parse(exec('npm', ['pack', root, '--ignore-scripts', '--json']));
+  // npm 12 keys pack results by package name. Earlier versions return an array.
+  const packed = JSON.parse(exec('npm', ['pack', root, '--ignore-scripts', '--json']));
+  const entries = Object.values(packed);
+  assert.equal(entries.length, 1);
+  const [pack] = entries;
+  assert.equal(pack.name, '@mangeshraut712/actions-nurse');
   assert.equal(pack.files.length, 12);
   exec('npm', ['install', '--prefix', cwd, '--no-audit', '--no-fund', '--ignore-scripts', './' + pack.filename]);
   const run = (...args) => exec(join(cwd, 'node_modules/.bin/actions-nurse'), args);
