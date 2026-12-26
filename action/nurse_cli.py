@@ -182,8 +182,16 @@ def with_failed_test_selector(payload: dict, log: str) -> dict:
     if payload.get("fix_commands") != ["pytest -q"]:
         return payload
     log = normalize_log_text(log)
-    marker = log.rfind("short test summary info")
-    match = PYTEST_FAILED_NODE.search(log, marker if marker != -1 else 0)
+    # A failure reason may itself quote the summary title.
+    marker = 0
+    offset = 0
+    for line in log.splitlines(keepends=True):
+        offset += len(line)
+        if "short test summary info" in line:
+            text = _line_payload(line).strip()
+            if (_pytest_banner_title(text) or text) == "short test summary info":
+                marker = offset
+    match = PYTEST_FAILED_NODE.search(log, marker)
     if not match:
         return payload
     node = match.group(1)

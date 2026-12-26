@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 
+from nurse import with_failed_test_selector as app_selector
 from action.nurse_cli import rule_triage, with_failed_test_selector
 
 
@@ -62,6 +63,17 @@ class FailedTestSelectorTests(unittest.TestCase):
             "FAILED tests/test_new.py::test_new\n"
         )
         self.assertEqual(selector(log), ["pytest -q tests/test_new.py::test_new"])
+
+    def test_summary_words_in_failure_reason_do_not_skip_first_failure(self) -> None:
+        log = (
+            "FAILED tests/test_old.py::test_old\n"
+            "ci\tunit\t2026-01-02T03:04:05Z ==== short test summary info ====\n"
+            "FAILED tests/test_log.py::test_first - expected short test summary info\n"
+            "FAILED tests/test_log.py::test_second - assert False\n"
+        )
+        expected = ["pytest -q tests/test_log.py::test_first"]
+        self.assertEqual(selector(log), expected)
+        self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
 
     def test_missing_summary_header_falls_back_to_the_whole_log(self) -> None:
         self.assertEqual(
