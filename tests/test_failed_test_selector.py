@@ -98,6 +98,48 @@ class FailedTestSelectorTests(unittest.TestCase):
         self.assertEqual(selector(log), expected)
         self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
 
+    def test_tabbed_messages_cannot_start_a_new_summary(self) -> None:
+        for message in (
+            "ERROR tests/test_api.py::test_setup - expected",
+            "E   AssertionError: expected",
+            "FAILED tests/test_log.py::test_case[a b] - expected",
+            "captured output",
+        ):
+            with self.subTest(message=message):
+                log = (
+                    "==== short test summary info ====\n"
+                    "FAILED tests/test_log.py::test_first\n"
+                    f"{message}\tdetails\tshort test summary info\n"
+                    "FAILED tests/test_log.py::test_second\n"
+                )
+                expected = ["pytest -q tests/test_log.py::test_first"]
+                self.assertEqual(selector(log), expected)
+                self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
+    def test_last_prefixed_summary_can_start_with_an_error(self) -> None:
+        log = (
+            "ci\tunit\tshort test summary info\n"
+            "ci\tunit\tFAILED tests/test_old.py::test_old\n"
+            "ci\tintegration\t==== short test summary info ====\n"
+            "ci\tintegration\tERROR tests/test_api.py::test_setup\n"
+            "ci\tunit\tFAILED tests/test_old.py::test_other\n"
+            "ci\tintegration\tFAILED tests/test_api.py::test_new\n"
+        )
+        expected = ["pytest -q tests/test_api.py::test_new"]
+        self.assertEqual(selector(log), expected)
+        self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
+    def test_interleaved_step_between_heading_and_first_row(self) -> None:
+        log = (
+            "ci\ta\tFAILED old.py::old\n"
+            "ci\tb\t==== short test summary info ====\n"
+            "ci\ta\trunning\n"
+            "ci\tb\tFAILED new.py::new\n"
+        )
+        expected = ["pytest -q new.py::new"]
+        self.assertEqual(selector(log), expected)
+        self.assertEqual(app_selector(dict(PAYLOAD), log)["fix_commands"], expected)
+
     def test_missing_summary_header_falls_back_to_the_whole_log(self) -> None:
         self.assertEqual(
             selector("FAILED tests/test_api.py::test_triage\n"),
