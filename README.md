@@ -44,6 +44,12 @@ This is the Open Agent Hackathon 2026 Wildcard [Tinkerer] build. It keeps the us
 > authorization headers. Do not paste secrets or private incident data into a
 > hosted-model run unless that is appropriate for your environment.
 
+## Lite preview in 0.1.3
+
+Invoke `$actions-nurse` explicitly. Offline excerpts go directly to local Rules. Only public run URLs need the [GitHub evidence checklist](skills/actions-nurse/references/public-run.md). Include that file when distributing the skill. Read-only limits and the evidence standard apply in both modes.
+
+To try the source version in a separate directory, run `python3 scripts/package_skill.py ../actions-nurse-preview` from this checkout, then `python3 -I ../actions-nurse-preview/scripts/replay_ci_case.py`. The pinned npm commands use the released version.
+
 ## Check a sanitized excerpt
 
 With Node.js 20+ and Python 3.12, run this from a trusted checkout.

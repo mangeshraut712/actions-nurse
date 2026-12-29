@@ -1,6 +1,6 @@
 {
   "name": "@mangeshraut712/actions-nurse",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publishConfig": { "access": "public" },
   "description": "Triage a failed GitHub Actions run with local Rules and one evidence-backed next check.",
   "license": "MIT",
@@ -14,6 +14,7 @@
     "skills/actions-nurse/SKILL.md",
     "skills/actions-nurse/agents/openai.yaml",
     "skills/actions-nurse/references/examples.md",
+    "skills/actions-nurse/references/public-run.md",
     "scripts/package_skill.py",
     "scripts/replay_ci_case.py",
     "action/nurse_cli.py",
