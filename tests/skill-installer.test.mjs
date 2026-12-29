@@ -80,6 +80,7 @@ test('the offline entry stays small and keeps URL verification explicit', () => 
   assert.match(entry, /stay offline/);
   assert.match(entry, /pasted or public evidence .*private temporary file outside the repo/);
   assert.match(entry, /Remove that temporary file afterward, even on failure/);
+  assert.match(entry, /For every Rules run, set `excerpt` to the provided sanitized file or the temporary file/);
   assert.match(entry, /Never interpolate evidence into shell commands/);
   assert.match(entry, /mismatch alone cannot tell whether the test or product is wrong/);
   assert.match(entry, /unmatched evidence mean unknown, even if Rules sounds confident/);

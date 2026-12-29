@@ -16,7 +16,9 @@ Choose one route:
 - Public run URL: first follow [verification and citation rules](references/public-run.md). Pass only sanitized evidence from the failed step or job notice to Rules.
 - Demo only: run `python3 -I scripts/replay_ci_case.py` from the installed root. Separate synthetic and historical cases. A later green run cannot prove a fix. [Examples](references/examples.md) are optional.
 
-For pasted or public evidence write sanitized text as data to a private temporary file outside the repo. Remove that temporary file afterward, even on failure. Never interpolate evidence into shell commands. Set `excerpt` to the sanitized path. From the installed root:
+For pasted or public evidence write sanitized text as data to a private temporary file outside the repo. Remove that temporary file afterward, even on failure. Never interpolate evidence into shell commands.
+
+For every Rules run, set `excerpt` to the provided sanitized file or the temporary file. Run from the installed root:
 ```sh
 env -i PATH="$PATH" python3 -I action/nurse_cli.py --stdin < "$excerpt"
 ```
