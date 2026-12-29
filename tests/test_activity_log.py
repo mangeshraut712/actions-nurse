@@ -20,6 +20,19 @@ class LatestActivityTests(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
 
+    def test_nonfinite_activity_metrics_are_json_null(self) -> None:
+        metrics = {"samples": [0, 2.5, float("nan"), float("inf"), -float("inf"), "NaN"]}
+        original = b'{"event":"prior"}\n'
+        self.trace.write_bytes(original)
+        record = append_activity("triage", metrics=metrics)
+        raw = self.trace.read_bytes()
+        self.assertTrue(raw.startswith(original))
+        saved = json.loads(raw[len(original):], parse_constant=self.fail)
+        self.assertEqual(saved["metrics"]["samples"], [0, 2.5, None, None, None, "NaN"])
+        self.assertEqual(record, saved)
+        self.assertEqual(latest_activity(1), [saved])
+        self.assertIsNotNone(metrics["samples"][2])
+
     def test_append_after_interruption_keeps_the_new_event(self) -> None:
         for partial in (b'{"id":"partial', b'{"id":"unfinished-\xe2\x82'):
             with self.subTest(partial=partial):
