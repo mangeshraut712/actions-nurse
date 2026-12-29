@@ -171,6 +171,28 @@ class FailedTestSelectorTests(unittest.TestCase):
     def test_indented_assertion_text_does_not_match(self) -> None:
         self.assertEqual(selector("E   FAILED tests/test_api.py::test_triage\n"), ["pytest -q"])
 
+    def test_unselectable_first_failure_does_not_redirect_to_second(self) -> None:
+        for prefix in ("", "ci\tunit\t2026-01-02T03:04:05Z "):
+            log = (
+                f"{prefix}==== short test summary info ====\n"
+                f"{prefix}FAILED tests/test_city.py::test_name[New York] - assertion failed\n"
+                f"{prefix}FAILED tests/test_city.py::test_other - assertion failed\n"
+            )
+            for surface in (with_failed_test_selector, app_selector):
+                with self.subTest(prefix=prefix, surface=surface.__module__):
+                    self.assertEqual(surface(dict(PAYLOAD), log), PAYLOAD)
+
+    def test_failure_note_before_node_is_not_a_summary_row(self) -> None:
+        log = (
+            "FAILED build: see tests/test_api.py::test_old\n"
+            "FAILED tests/test_city.py::test_other - assertion failed\n"
+        )
+        for surface in (with_failed_test_selector, app_selector):
+            self.assertEqual(
+                surface(dict(PAYLOAD), log)["fix_commands"],
+                ["pytest -q tests/test_city.py::test_other"],
+            )
+
     def test_unsafe_node_id_falls_back_to_the_whole_suite(self) -> None:
         log = "short test summary info\nFAILED tests/test_api.py::test case name\n"
         self.assertEqual(selector(log), ["pytest -q"])

@@ -743,6 +743,11 @@ _PYTEST_SUMMARY_ROW = re.compile(
     r"(?:FAILED|ERROR|PASSED|SKIPPED|XFAIL|XPASS|RERUN)\b",
     re.M,
 )
+# Pick the first failed test before checking whether its node can be selected.
+# A parameter with spaces must not redirect the rerun to a later failure.
+_PYTEST_FAILED_ROW = re.compile(
+    _PYTEST_LINE_PREFIX + r"FAILED [^:\t\n]+\.[A-Za-z][A-Za-z0-9]{0,9}::", re.M
+)
 PYTEST_FAILED_NODE = re.compile(
     _PYTEST_LINE_PREFIX + r"FAILED (?P<node>[\w./-]{1,100}\.[A-Za-z][A-Za-z0-9]{0,9}::[\w.:\[\]-]{1,80})(?: - .*)?$",
     re.M,
@@ -779,14 +784,17 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
         required_prefix = prefix if prefix.strip() else ""
     match = next(
         (
-            row for row in PYTEST_FAILED_NODE.finditer(log, marker)
+            row for row in _PYTEST_FAILED_ROW.finditer(log, marker)
             if not required_prefix or row.group("prefix") in (None, required_prefix)
         ),
         None,
     )
     if not match:
         return payload
-    node = match.group("node")
+    selected = PYTEST_FAILED_NODE.match(log, match.start())
+    if not selected or selected.group("prefix") != match.group("prefix"):
+        return payload
+    node = selected.group("node")
     # A redacted selector would no longer identify the failed test.
     if redact_secrets(node) != node:
         return payload
