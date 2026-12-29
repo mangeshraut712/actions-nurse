@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from collections import deque
 from datetime import datetime, timezone
@@ -36,6 +37,17 @@ def input_fingerprint(value: str) -> dict[str, Any]:
     return {"sha256": hashlib.sha256(raw).hexdigest(), "chars": len(value), "bytes": len(raw)}
 
 
+def _json_metric(value: Any) -> Any:
+    """Match the API's null for nonfinite numbers without changing caller data."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _json_metric(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_metric(item) for item in value]
+    return value
+
+
 def append_activity(event: str, **fields: Any) -> dict[str, Any]:
     """Append one JSONL event and return the exact serialisable record.
 
@@ -46,11 +58,11 @@ def append_activity(event: str, **fields: Any) -> dict[str, Any]:
         "id": f"act-{uuid4().hex[:12]}",
         "timestamp": utc_timestamp(),
         "event": event,
-        **fields,
+        **_json_metric(fields),
     }
     path = _trace_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    row = json.dumps(record, sort_keys=True, separators=(",", ":"), default=str)
+    row = json.dumps(record, allow_nan=False, sort_keys=True, separators=(",", ":"), default=str)
     try:
         stream = path.open("a+b")
     except PermissionError:
