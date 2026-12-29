@@ -8,16 +8,31 @@ Start with a sanitized failure. Compare the earliest failing command with the pr
 
 [Example inputs](fixtures) · [Command-line client](cli) · [Documentation](docs/README.md)
 
-[GitHub release](https://github.com/mangeshraut712/actions-nurse/releases/tag/v0.1.2) · [npm package](https://www.npmjs.com/package/@mangeshraut712/actions-nurse) · [Offline examples](#try-it-offline)
+[GitHub release](https://github.com/mangeshraut712/actions-nurse/releases/tag/v0.1.3) · [npm package](https://www.npmjs.com/package/@mangeshraut712/actions-nurse) · [Offline examples](#try-it-offline)
 
 With Node.js 20+ and Python 3.12 (`python3`), preview the skill installation or try the demo. The initial npm download requires network access.
 
 ```bash
-npx --yes @mangeshraut712/actions-nurse@0.1.2 demo
-npx --yes @mangeshraut712/actions-nurse@0.1.2 install --target codex --dry-run
+npx --yes @mangeshraut712/actions-nurse@0.1.3 demo
+npx --yes @mangeshraut712/actions-nurse@0.1.3 install --target codex --dry-run
+npx --yes @mangeshraut712/actions-nurse@0.1.3 install --target codex
 ```
 
-Remove `--dry-run` to install, then start a fresh session and ask `$actions-nurse replay the offline examples`.
+Run the last command after checking the destination. Replace `codex` with `claude` or `cursor` for those agents. Start a fresh session and ask `$actions-nurse replay the offline examples`.
+
+### Upgrade an existing copy
+
+The installer refuses existing directories. Preview the original destination using the same target and scope, then move the existing skill folder to a backup **outside** the agent’s skills directory. Run the install command above and compare any local edits with the backup before restoring them. For project installs, add `--scope project` in the original repository.
+
+To inspect the update separately, choose a new folder. This command leaves the active skill in place.
+
+```sh
+npx --yes @mangeshraut712/actions-nurse@0.1.3 install --dest ./actions-nurse-0.1.3
+```
+
+For offline setup, download [actions-nurse.zip](https://github.com/mangeshraut712/actions-nurse/releases/download/v0.1.3/actions-nurse.zip), verify [SHA256SUMS](https://github.com/mangeshraut712/actions-nurse/releases/download/v0.1.3/SHA256SUMS) and copy the complete folder into the empty destination.
+
+### First diagnosis
 
 For a short answer, ask `$actions-nurse summary <public run URL>`. You get the
 failed step, a cited diagnostic and one next check. Omit `summary` for the
@@ -44,7 +59,7 @@ This is the Open Agent Hackathon 2026 Wildcard [Tinkerer] build. It keeps the us
 > authorization headers. Do not paste secrets or private incident data into a
 > hosted-model run unless that is appropriate for your environment.
 
-## Lite preview in 0.1.3
+## New in 0.1.3
 
 Invoke `$actions-nurse` explicitly. Offline excerpts go directly to local Rules. Only public run URLs need the [GitHub evidence checklist](skills/actions-nurse/references/public-run.md). Include that file when distributing the skill. Read-only limits and the evidence standard apply in both modes.
 
@@ -55,7 +70,7 @@ To try the source version in a separate directory, run `python3 scripts/package_
 With Node.js 20+ and Python 3.12, run this from a trusted checkout.
 
 ```sh
-npx --yes @mangeshraut712/actions-nurse@0.1.2 triage < fixtures/npm-typecheck.txt
+npx --yes @mangeshraut712/actions-nurse@0.1.3 triage < fixtures/npm-typecheck.txt
 ```
 
 Replace the fixture with a short, sanitized text file from one failed step.
