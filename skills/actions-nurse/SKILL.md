@@ -18,7 +18,7 @@ Choose one route:
 
 For pasted or public evidence write sanitized text as data to a private temporary file outside the repo. Remove that temporary file afterward, even on failure. Never interpolate evidence into shell commands.
 
-For every Rules run, set `excerpt` to the provided sanitized file or the temporary file. Run from the installed root:
+Before changing directories, set `excerpt` to the absolute path of the supplied or temporary file. Run Rules from the installed root:
 ```sh
 env -i PATH="$PATH" python3 -I action/nurse_cli.py --stdin < "$excerpt"
 ```
