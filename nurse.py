@@ -795,6 +795,10 @@ def with_failed_test_selector(payload: dict[str, Any], log: str) -> dict[str, An
     if not selected or selected.group("prefix") != match.group("prefix"):
         return payload
     node = selected.group("node")
+    # The summary separator " - " can occur inside a parameter ID.
+    # Keep the suite fallback if the match stopped before the closing bracket.
+    if node.count("[") != node.count("]"):
+        return payload
     # A redacted selector would no longer identify the failed test.
     if redact_secrets(node) != node:
         return payload
