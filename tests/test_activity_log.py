@@ -20,6 +20,40 @@ class LatestActivityTests(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
 
+    def test_append_after_interruption_keeps_the_new_event(self) -> None:
+        for partial in (b'{"id":"partial', b'{"id":"unfinished-\xe2\x82'):
+            with self.subTest(partial=partial):
+                original = b'{"id":"earlier"}\n' + partial
+                self.trace.write_bytes(original)
+                resumed = append_activity("triage", fixture="resume")
+                self.assertTrue(self.trace.read_bytes().startswith(original + b"\n"))
+                self.assertEqual(latest_activity(), [{"id": "earlier"}, resumed])
+                self.assertEqual(latest_activity(1), [resumed])
+
+    def test_append_separates_complete_records_without_extra_blank_lines(self) -> None:
+        for ending in (b"", b"\n", b"\r\n"):
+            with self.subTest(ending=ending):
+                original = b'{"id":"earlier"}' + ending
+                self.trace.write_bytes(original)
+                second = append_activity("triage")
+                third = append_activity("triage")
+                self.assertTrue(self.trace.read_bytes().startswith(original))
+                self.assertEqual(len(self.trace.read_bytes().splitlines()), 3)
+                self.assertEqual(latest_activity(), [{"id": "earlier"}, second, third])
+
+    def test_write_only_trace_still_accepts_a_new_record(self) -> None:
+        self.trace.write_bytes(b'{"id":"earlier"}')
+        original_open = Path.open
+
+        def write_only(path, mode="r", *args, **kwargs):
+            if "r" in mode or "+" in mode:
+                raise PermissionError
+            return original_open(path, mode, *args, **kwargs)
+
+        with patch.object(Path, "open", write_only):
+            event = append_activity("triage")
+        self.assertEqual(latest_activity(), [{"id": "earlier"}, event])
+
     def test_interrupted_append_preserves_complete_events(self) -> None:
         first = append_activity("triage", fixture="checkout-auth.txt")
         second = append_activity("triage", fixture="npm-typecheck.txt")

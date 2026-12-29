@@ -50,9 +50,21 @@ def append_activity(event: str, **fields: Any) -> dict[str, Any]:
     }
     path = _trace_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as stream:
-        stream.write(json.dumps(record, sort_keys=True, separators=(",", ":"), default=str))
-        stream.write("\n")
+    row = json.dumps(record, sort_keys=True, separators=(",", ":"), default=str)
+    try:
+        stream = path.open("a+b")
+    except PermissionError:
+        # A write-only trace can still accept a new record.
+        stream = path.open("ab")
+    with stream:
+        separator = b""
+        if stream.seekable() and stream.tell():
+            # Preserve a partial row. A blank line is harmless if we cannot inspect it.
+            if stream.readable():
+                stream.seek(-1, os.SEEK_END)
+            if not stream.readable() or stream.read(1) != b"\n":
+                separator = b"\n"
+        stream.write(separator + row.encode("utf-8") + b"\n")
     return record
 
 
