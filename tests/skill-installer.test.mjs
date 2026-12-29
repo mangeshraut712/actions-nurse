@@ -78,6 +78,11 @@ test('the offline entry stays small and keeps URL verification explicit', () => 
   const entry = read('SKILL.md');
   assert.ok(Buffer.byteLength(entry) <= 2400);
   assert.match(entry, /stay offline/);
+  assert.match(entry, /pasted or public evidence .*private temporary file outside the repo/);
+  assert.match(entry, /Remove that temporary file afterward, even on failure/);
+  assert.match(entry, /Never interpolate evidence into shell commands/);
+  assert.match(entry, /mismatch alone cannot tell whether the test or product is wrong/);
+  assert.match(entry, /unmatched evidence mean unknown, even if Rules sounds confident/);
   assert.match(entry, /references\/public-run\.md/);
   assert.match(read('references/public-run.md'), /anonymous read-only/);
   assert.match(read('references/public-run.md'), /Never substitute the default branch/);
