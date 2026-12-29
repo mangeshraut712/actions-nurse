@@ -48,6 +48,26 @@ class FailedTestSelectorTests(unittest.TestCase):
         log = "short test summary info\nFAILED tests/test_api.py::test_case[case-1] - assert\n"
         self.assertEqual(selector(log), ["pytest -q 'tests/test_api.py::test_case[case-1]'"])
 
+    def test_separator_inside_parameter_does_not_select_a_partial_node(self) -> None:
+        for prefix in ("", "ci\tunit\t2026-01-02T03:04:05Z "):
+            for case in ("New - York", "outer[inner] - tail"):
+                log = (
+                    f"{prefix}==== short test summary info ====\n"
+                    f"{prefix}FAILED test_cities.py::test_city[{case}] - AssertionError\n"
+                    f"{prefix}FAILED test_cities.py::test_city[London] - AssertionError\n"
+                )
+                for surface in (with_failed_test_selector, app_selector):
+                    with self.subTest(prefix=prefix, case=case, surface=surface.__module__):
+                        self.assertEqual(surface(dict(PAYLOAD), log), PAYLOAD)
+
+    def test_balanced_parameter_keeps_target_when_reason_contains_separator(self) -> None:
+        log = "FAILED test_cities.py::test_city[outer[inner]] - expected A - got B"
+        for surface in (with_failed_test_selector, app_selector):
+            self.assertEqual(
+                surface(dict(PAYLOAD), log)["fix_commands"],
+                ["pytest -q 'test_cities.py::test_city[outer[inner]]'"],
+            )
+
     def test_error_summary_lines_are_skipped_in_favour_of_failed_ones(self) -> None:
         log = (
             "short test summary info\n"
