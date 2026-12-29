@@ -19,7 +19,7 @@ test('packed skill works without the original checkout or a registry', t => {
   assert.equal(entries.length, 1);
   const [pack] = entries;
   assert.equal(pack.name, '@mangeshraut712/actions-nurse');
-  assert.equal(pack.files.length, 12);
+  assert.equal(pack.files.length, 13);
   exec('npm', ['install', '--prefix', cwd, '--no-audit', '--no-fund', '--ignore-scripts', './' + pack.filename]);
   const run = (...args) => exec(join(cwd, 'node_modules/.bin/actions-nurse'), args);
   const triage = input => execFileSync(join(cwd, 'node_modules/.bin/actions-nurse'), ['triage'],
@@ -63,7 +63,7 @@ test('packed skill works without the original checkout or a registry', t => {
     assert.ok(run(...args, '--dry-run').includes(dest));
     assert.equal(existsSync(dest), false);
     run(...args);
-    for (const file of ['agents/openai.yaml', 'SKILL.md', 'references/examples.md']) {
+    for (const file of ['agents/openai.yaml', 'SKILL.md', 'references/examples.md', 'references/public-run.md']) {
       assert.equal(readFileSync(join(dest, file), 'utf8'), readFileSync(join(root, 'skills/actions-nurse', file), 'utf8'));
     }
     assert.equal(exec('python3', ['-I', join(dest, 'scripts/replay_ci_case.py')]), demo);
@@ -71,4 +71,16 @@ test('packed skill works without the original checkout or a registry', t => {
   }
   assert.throws(() => run('install', '--target', 'codex', '--dest', cwd));
   assert.throws(() => run('install', '--target', 'unknown'));
+});
+
+test('the offline entry stays small and keeps URL verification explicit', () => {
+  const read = file => readFileSync(join(root, 'skills/actions-nurse', file), 'utf8');
+  const entry = read('SKILL.md');
+  assert.ok(Buffer.byteLength(entry) <= 2400);
+  assert.match(entry, /stay offline/);
+  assert.match(entry, /references\/public-run\.md/);
+  assert.match(read('references/public-run.md'), /anonymous read-only/);
+  assert.match(read('references/public-run.md'), /Never substitute the default branch/);
+  assert.match(read('agents/openai.yaml'), /allow_implicit_invocation: false/);
+  assert.ok(entry.includes(JSON.parse(readFileSync(join(root, 'package.json'))).version));
 });

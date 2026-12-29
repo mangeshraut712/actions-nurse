@@ -25,7 +25,7 @@ def main():
         target = dest / path
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / path, target)
-    for path in ("agents/openai.yaml", "references/examples.md", "SKILL.md"):
+    for path in ("agents/openai.yaml", "references/examples.md", "references/public-run.md", "SKILL.md"):
         target = dest / path
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "skills/actions-nurse" / path, target)
