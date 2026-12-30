@@ -4,7 +4,7 @@ description: Read-only CI triage for one sanitized excerpt, public GitHub Action
 license: MIT
 metadata:
   author: mangeshraut712
-  version: "0.1.3"
+  version: "0.1.4"
 ---
 
 # Actions Nurse

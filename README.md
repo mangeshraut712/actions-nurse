@@ -1,21 +1,36 @@
 # Actions Nurse
 
-Find the first meaningful error in a failed GitHub Actions run, see the evidence and get one safe next check.
+**Find the first useful error in a failed GitHub Actions run before you retry it.**
 
-[Open the Actions Nurse guide](https://mangeshraut712.github.io/mangeshs-merge-guide/actions-nurse/)
+Give Actions Nurse a public run URL or a sanitized excerpt. It identifies the failing step, quotes the relevant log line and suggests one safe check. For example, a final exit code of 2 tells you little. An earlier TypeScript error can name the missing export and the file that imports it. You decide whether to edit or rerun anything.
 
-Start with a sanitized failure. Compare the earliest failing command with the proposed diagnosis before acting on later errors.
+[Trace a sample failure](https://mangeshraut712.github.io/mangeshs-merge-guide/actions-nurse/#field-tests) · [Setup](https://mangeshraut712.github.io/mangeshs-merge-guide/actions-nurse/#install) · [Compare all three skills](https://mangeshraut712.github.io/mangeshs-merge-guide/#compare)
 
-[Example inputs](fixtures) · [Command-line client](cli) · [Documentation](docs/README.md)
+## What the benchmark measured
 
-[GitHub release](https://github.com/mangeshraut712/actions-nurse/releases/tag/v0.1.3) · [npm package](https://www.npmjs.com/package/@mangeshraut712/actions-nurse) · [Offline examples](#try-it-offline)
+Both chats used local Rules on the same sanitized TypeScript log, identified two missing exports and suggested comparing the imports with the modules that define them. This test excluded live log retrieval, repairs and reruns.
+
+| Tokens per fresh chat | v0.1.2 | v0.1.3 | Change |
+| --- | ---: | ---: | ---: |
+| Startup input | 9,187 | 9,187 | Unchanged |
+| **Uncached input + output** | 10,982 | 10,321 | 6.02% fewer |
+| Cached input | 19,723 | 19,087 | 3.22% fewer |
+| Total including cache | 30,705 | 29,408 | 4.22% fewer |
+
+One chat per version on the same task. Uncached input includes startup. The shared weekly meter stayed at 79% in both chats. Its rounded display cannot show exact usage per chat. **v0.1.4 is a documentation update** and was not benchmarked separately.
+
+[Full comparison](https://mangeshraut712.github.io/mangeshs-merge-guide/actions-nurse/#benchmark) · [Per-call data](https://mangeshraut712.github.io/mangeshs-merge-guide/published-calls.csv)
+
+## Install or upgrade
+
+[GitHub release](https://github.com/mangeshraut712/actions-nurse/releases/tag/v0.1.4) · [npm package](https://www.npmjs.com/package/@mangeshraut712/actions-nurse) · [Offline examples](#try-it-offline) · [Fixtures](fixtures) · [CLI](cli) · [Docs](docs/README.md)
 
 With Node.js 20+ and Python 3.12 (`python3`), preview the skill installation or try the demo. The initial npm download requires network access.
 
 ```bash
-npx --yes @mangeshraut712/actions-nurse@0.1.3 demo
-npx --yes @mangeshraut712/actions-nurse@0.1.3 install --target codex --dry-run
-npx --yes @mangeshraut712/actions-nurse@0.1.3 install --target codex
+npx --yes @mangeshraut712/actions-nurse@0.1.4 demo
+npx --yes @mangeshraut712/actions-nurse@0.1.4 install --target codex --dry-run
+npx --yes @mangeshraut712/actions-nurse@0.1.4 install --target codex
 ```
 
 Run the last command after checking the destination. Replace `codex` with `claude` or `cursor` for those agents. Start a fresh session and ask `$actions-nurse replay the offline examples`.
@@ -27,10 +42,10 @@ The installer refuses existing directories. Preview the original destination usi
 To inspect the update separately, choose a new folder. This command leaves the active skill in place.
 
 ```sh
-npx --yes @mangeshraut712/actions-nurse@0.1.3 install --dest ./actions-nurse-0.1.3
+npx --yes @mangeshraut712/actions-nurse@0.1.4 install --dest ./actions-nurse-0.1.4
 ```
 
-For offline setup, download [actions-nurse.zip](https://github.com/mangeshraut712/actions-nurse/releases/download/v0.1.3/actions-nurse.zip), verify [SHA256SUMS](https://github.com/mangeshraut712/actions-nurse/releases/download/v0.1.3/SHA256SUMS) and copy the complete folder into the empty destination.
+For offline setup, download [actions-nurse.zip](https://github.com/mangeshraut712/actions-nurse/releases/download/v0.1.4/actions-nurse.zip), verify [SHA256SUMS](https://github.com/mangeshraut712/actions-nurse/releases/download/v0.1.4/SHA256SUMS) and copy the complete folder into the empty destination.
 
 ### First diagnosis
 
@@ -59,7 +74,7 @@ This is the Open Agent Hackathon 2026 Wildcard [Tinkerer] build. It keeps the us
 > authorization headers. Do not paste secrets or private incident data into a
 > hosted-model run unless that is appropriate for your environment.
 
-## New in 0.1.3
+## What changed in 0.1.3
 
 Invoke `$actions-nurse` explicitly. Offline excerpts go directly to local Rules. Only public run URLs need the [GitHub evidence checklist](skills/actions-nurse/references/public-run.md). Include that file when distributing the skill. Read-only limits and the evidence standard apply in both modes.
 
@@ -70,7 +85,7 @@ To try the source version in a separate directory, run `python3 scripts/package_
 With Node.js 20+ and Python 3.12, run this from a trusted checkout.
 
 ```sh
-npx --yes @mangeshraut712/actions-nurse@0.1.3 triage < fixtures/npm-typecheck.txt
+npx --yes @mangeshraut712/actions-nurse@0.1.4 triage < fixtures/npm-typecheck.txt
 ```
 
 Replace the fixture with a short, sanitized text file from one failed step.
