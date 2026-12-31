@@ -80,6 +80,20 @@ Invoke `$actions-nurse` explicitly. Offline excerpts go directly to local Rules.
 
 To try the source version in a separate directory, run `python3 scripts/package_skill.py ../actions-nurse-preview` from this checkout, then `python3 -I ../actions-nurse-preview/scripts/replay_ci_case.py`. The pinned npm commands use the released version.
 
+## Optional compact CLI run
+
+Use a sanitized file and the complete installed bundle. Keep the workspace read-only. This mode excludes public URLs, pasted logs that need temporary files and any reruns.
+
+For a fresh Codex CLI chat, save your task in `task.txt` with the explicit path to the local skill. Run from the trusted task directory. These flags apply to this process only.
+
+```sh
+codex exec -c 'personality="none"' --verbosity low --effort low \
+  --no-read-memories --no-subagents --disable apps --disable plugins \
+  --web-search disabled --sandbox read-only - < task.txt
+```
+
+The [source preview measurements](https://mangeshraut712.github.io/mangeshs-merge-guide/#compact) include startup and use additional CLI instrumentation. The published npm version has its own results. Check CLI flag support before use.
+
 ## Check a sanitized excerpt
 
 With Node.js 20+ and Python 3.12, run this from a trusted checkout.

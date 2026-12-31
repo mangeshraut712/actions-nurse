@@ -76,7 +76,7 @@ test('packed skill works without the original checkout or a registry', t => {
 test('the offline entry stays small and keeps URL verification explicit', () => {
   const read = file => readFileSync(join(root, 'skills/actions-nurse', file), 'utf8');
   const entry = read('SKILL.md');
-  assert.ok(Buffer.byteLength(entry) <= 2400);
+  assert.ok(Buffer.byteLength(entry) <= 2050);
   assert.match(entry, /stay offline/);
   assert.match(entry, /pasted or public evidence .*private temporary file outside the repo/);
   assert.match(entry, /Remove that temporary file afterward, even on failure/);
