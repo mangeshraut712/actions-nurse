@@ -28,9 +28,9 @@ One chat per version on the same task. Uncached input includes startup. The shar
 With Node.js 20+ and Python 3.12 (`python3`), preview the skill installation or try the demo. The initial npm download requires network access.
 
 ```bash
-npx --yes @mangeshraut712/actions-nurse@0.1.4 demo
-npx --yes @mangeshraut712/actions-nurse@0.1.4 install --target codex --dry-run
-npx --yes @mangeshraut712/actions-nurse@0.1.4 install --target codex
+npx --yes @mangeshraut712/actions-nurse@latest demo
+npx --yes @mangeshraut712/actions-nurse@latest install --target codex --dry-run
+npx --yes @mangeshraut712/actions-nurse@latest install --target codex
 ```
 
 Run the last command after checking the destination. Replace `codex` with `claude` or `cursor` for those agents. Start a fresh session and ask `$actions-nurse replay the offline examples`.
@@ -42,7 +42,7 @@ The installer refuses existing directories. Preview the original destination usi
 To inspect the update separately, choose a new folder. This command leaves the active skill in place.
 
 ```sh
-npx --yes @mangeshraut712/actions-nurse@0.1.4 install --dest ./actions-nurse-0.1.4
+npx --yes @mangeshraut712/actions-nurse@latest install --dest ./actions-nurse-preview
 ```
 
 For offline setup, download [actions-nurse.zip](https://github.com/mangeshraut712/actions-nurse/releases/download/v0.1.4/actions-nurse.zip), verify [SHA256SUMS](https://github.com/mangeshraut712/actions-nurse/releases/download/v0.1.4/SHA256SUMS) and copy the complete folder into the empty destination.
@@ -85,7 +85,7 @@ To try the source version in a separate directory, run `python3 scripts/package_
 With Node.js 20+ and Python 3.12, run this from a trusted checkout.
 
 ```sh
-npx --yes @mangeshraut712/actions-nurse@0.1.4 triage < fixtures/npm-typecheck.txt
+npx --yes @mangeshraut712/actions-nurse@latest triage < fixtures/npm-typecheck.txt
 ```
 
 Replace the fixture with a short, sanitized text file from one failed step.
