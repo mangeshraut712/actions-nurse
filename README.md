@@ -17,13 +17,13 @@ Both chats used local Rules on the same sanitized TypeScript log, identified two
 | Cached input | 19,723 | 19,087 | 3.22% fewer |
 | Total including cache | 30,705 | 29,408 | 4.22% fewer |
 
-One chat per version on the same task. Uncached input includes startup. The shared weekly meter stayed at 79% in both chats. Its rounded display cannot show exact usage per chat. **v0.1.4 is a documentation update** and was not benchmarked separately.
+One chat per version on the same task. Uncached input includes startup. The shared weekly meter stayed at 79% in both chats. Its rounded display cannot show exact usage per chat. **v0.1.5 is a documentation update** and was not benchmarked separately.
 
 [Full comparison](https://mangeshraut712.github.io/mangeshs-merge-guide/actions-nurse/#benchmark) · [Per-call data](https://mangeshraut712.github.io/mangeshs-merge-guide/published-calls.csv)
 
 ## Install or upgrade
 
-[GitHub release](https://github.com/mangeshraut712/actions-nurse/releases/tag/v0.1.4) · [npm package](https://www.npmjs.com/package/@mangeshraut712/actions-nurse) · [Offline examples](#try-it-offline) · [Fixtures](fixtures) · [CLI](cli) · [Docs](docs/README.md)
+[GitHub release](https://github.com/mangeshraut712/actions-nurse/releases/tag/v0.1.5) · [npm package](https://www.npmjs.com/package/@mangeshraut712/actions-nurse) · [Offline examples](#try-it-offline) · [Fixtures](fixtures) · [CLI](cli) · [Docs](docs/README.md)
 
 With Node.js 20+ and Python 3.12 (`python3`), preview the skill installation or try the demo. The initial npm download requires network access.
 
@@ -45,7 +45,7 @@ To inspect the update separately, choose a new folder. This command leaves the a
 npx --yes @mangeshraut712/actions-nurse@latest install --dest ./actions-nurse-preview
 ```
 
-For offline setup, download [actions-nurse.zip](https://github.com/mangeshraut712/actions-nurse/releases/download/v0.1.4/actions-nurse.zip), verify [SHA256SUMS](https://github.com/mangeshraut712/actions-nurse/releases/download/v0.1.4/SHA256SUMS) and copy the complete folder into the empty destination.
+For offline setup, download [actions-nurse.zip](https://github.com/mangeshraut712/actions-nurse/releases/download/v0.1.5/actions-nurse.zip), verify [SHA256SUMS](https://github.com/mangeshraut712/actions-nurse/releases/download/v0.1.5/SHA256SUMS) and copy the complete folder into the empty destination.
 
 ### First diagnosis
 
